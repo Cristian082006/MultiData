@@ -1,20 +1,20 @@
 <properties xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://developer.garmin.com/downloads/connect-iq/properties.xsd">
     <property id="style" type="number">0</property>
-    <property id="slot1" type="number">6</property>
-    <property id="slot2" type="number">40</property>
-    <property id="slot3" type="number">7</property>
-    <property id="slot4" type="number">8</property>
-    <property id="slot5" type="number">9</property>
-    <property id="slot6" type="number">38</property>
-    <property id="slot7" type="number">39</property>
-    <property id="slot8" type="number">10</property>
+    <property id="slot1" type="number">49</property>
+    <property id="slot2" type="number">41</property>
+    <property id="slot3" type="number">22</property>
+    <property id="slot4" type="number">23</property>
+    <property id="slot5" type="number">26</property>
+    <property id="slot6" type="number">34</property>
+    <property id="slot7" type="number">30</property>
+    <property id="slot8" type="number">28</property>
     <property id="slot9" type="number">1</property>
-    <property id="slot10" type="number">2</property>
-    <property id="slot11" type="number">31</property>
-    <property id="slot12" type="number">41</property>
-    <property id="slot13" type="number">42</property>
-    <property id="slot14" type="number">13</property>
-    <property id="slot15" type="number">15</property>
+    <property id="slot10" type="number">14</property>
+    <property id="slot11" type="number">15</property>
+    <property id="slot12" type="number">39</property>
+    <property id="slot13" type="number">40</property>
+    <property id="slot14" type="number">10</property>
+    <property id="slot15" type="number">4</property>
     <property id="weatherSource" type="number">0</property>
     <property id="owmApiKey" type="string"></property>
     <property id="owmCity" type="string"></property>

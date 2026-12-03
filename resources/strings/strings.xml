@@ -62,8 +62,15 @@
     <string id="WeekOfYear">Week number</string>
     <string id="NextEvent">Next event</string>
     <string id="NotificationCount">Notifications</string>
-    <string id="Sunrise">Sunrise</string>
-    <string id="Sunset">Sunset</string>
+    <string id="SunEvent">Sun event (auto)</string>
+    <string id="SleepScore">Sleep score</string>
+    <string id="Race5K">Race 5K</string>
+    <string id="Race10K">Race 10K</string>
+    <string id="RaceHalf">Race half marathon</string>
+    <string id="RaceMarathon">Race marathon</string>
+    <string id="TrainingStatus">Training status</string>
+    <string id="WeeklyRun">Weekly run</string>
+    <string id="WeeklyBike">Weekly bike</string>
     <string id="Location">Location</string>
     <string id="UtcTime">UTC time</string>
     <string id="LocalTime">Local time</string>

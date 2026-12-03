@@ -330,7 +330,7 @@ class MultiDataView extends WatchUi.WatchFace {
         var doy = info.day;
         for (var m = 0; m < info.month - 1; m += 1) { doy += days[m]; }
         var week = Math.floor(doy / 7.0) + 1;
-        return week.format("%02d");
+        return "CW" + week.format("%02d");
     }
 
     function drawDialNumbers(dc, cx, cy, color, digitalMode) {
@@ -1866,10 +1866,22 @@ class MultiDataView extends WatchUi.WatchFace {
         }
     }
 
+    // Analog dial in the style of VreDo's big clock: numerals at 12/3/6/9,
+    // thick hour/minute hands, thin accent second hand, accent center dot.
     function drawAnalogCenter(dc, clock, lowPower) {
         var cx = 227;
         var cy = 203;
         var tickColor = lowPower ? C_DIM_ICON : C_ICON;
+        var numColor = lowPower ? C_DIM : C_INK;
+        var accent = lowPower ? C_DIM : C_AMBER_BRIGHT;
+        // Numerals at the four cardinal points, like the big VreDo dial.
+        var labels = ["12", "3", "6", "9"];
+        for (var n = 0; n < 4; n += 1) {
+            var na = (n * 90 - 90) * Math.PI / 180.0;
+            dc.setColor(numColor, Graphics.COLOR_TRANSPARENT);
+            dc.drawText(cx + Math.cos(na) * 48, cy + Math.sin(na) * 48, mMetricFonts[5], labels[n],
+                Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+        }
         for (var i = 0; i < 12; i += 1) {
             var angle = (i * 30 - 90) * Math.PI / 180.0;
             var inner = i % 3 == 0 ? 55 : 59;
@@ -1879,11 +1891,16 @@ class MultiDataView extends WatchUi.WatchFace {
         }
         var hourAngle = (((clock.hour % 12) + clock.min / 60.0) * 30 - 90) * Math.PI / 180.0;
         var minuteAngle = (clock.min * 6 - 90) * Math.PI / 180.0;
-        dc.setColor(lowPower ? C_DIM : C_INK, Graphics.COLOR_TRANSPARENT);
-        drawThickLine(dc, cx, cy, cx + Math.cos(hourAngle) * 40, cy + Math.sin(hourAngle) * 40, 5);
-        drawThickLine(dc, cx, cy, cx + Math.cos(minuteAngle) * 58, cy + Math.sin(minuteAngle) * 58, 3);
-        dc.setColor(lowPower ? C_DIM : C_TIME, lowPower ? C_DIM : C_TIME);
-        dc.fillCircle(cx, cy, 4);
+        var secondAngle = (clock.sec * 6 - 90) * Math.PI / 180.0;
+        dc.setColor(lowPower ? C_DIM : C_TIME, Graphics.COLOR_TRANSPARENT);
+        drawThickLine(dc, cx, cy, cx + Math.cos(hourAngle) * 38, cy + Math.sin(hourAngle) * 38, 5);
+        drawThickLine(dc, cx, cy, cx + Math.cos(minuteAngle) * 56, cy + Math.sin(minuteAngle) * 56, 4);
+        if (!lowPower) {
+            dc.setColor(accent, Graphics.COLOR_TRANSPARENT);
+            drawThickLine(dc, cx, cy, cx + Math.cos(secondAngle) * 62, cy + Math.sin(secondAngle) * 62, 2);
+        }
+        dc.setColor(accent, accent);
+        dc.fillCircle(cx, cy, lowPower ? 2 : 4);
     }
 
     function drawDateLine(dc, lowPower) {
@@ -1935,18 +1952,23 @@ class MultiDataView extends WatchUi.WatchFace {
         return mMetricFonts[7];
     }
 
+    // Icon per option, same order as settings.xml (50 options, grouped by category).
     function fieldIcon(idx) {
-        var icons = [-1, 0, 1, 5, 4, 7, 6, 17, 18, 16, 19, 16, 13, 20, 21, 22,
-                     23, 24, 25, 26, 27, 28, 29, 30, 2, 31, 3, 32, 33, 34, 35,
-                     15, 36, -1, 14, 37, 38, 38, 2, 3, -2, 24, 24];
+        var icons = [-1,
+                     0, 23, 21, 22, 34, 23, 35, 5, 4, 20, 7, 7, 25,
+                     1, 15, 36, -1, 26, 27, 28, 28,
+                     17, 18, 29, 30, 16, 14, 19, 32, 16, 31, 3, 2, 2,
+                     13, 37, 13, 38, 24, 24, -2,
+                     33, 33, 33, 33, 20, 21, 21,
+                     6];
         if (idx < 0 || idx >= icons.size()) { return -1; }
         return icons[idx];
     }
 
     function fieldIconColor(idx) {
-        if (idx == 2) { return C_RED; }          // heart rate
-        if (idx == 31) { return C_BLUE; }        // Body Battery
-        if (idx == 38 || idx == 39) { return C_AMBER_BRIGHT; }
+        if (idx == 14) { return C_RED; }          // heart rate
+        if (idx == 15) { return C_BLUE; }         // Body Battery
+        if (idx == 34) { return C_AMBER_BRIGHT; } // sun event
         return C_ICON;
     }
 
@@ -1986,18 +2008,65 @@ class MultiDataView extends WatchUi.WatchFace {
         return info.hour.format("%02d") + ":" + info.min.format("%02d");
     }
 
-    function todaySunEvent(weather, sunrise) {
-        var location = mPositionCache != null ? mPositionCache :
-                       (weather == null ? null : weather.observationLocationPosition);
-        if (location == null) { return "--:--"; }
+    // Next sun event: sunrise before sunrise, sunset during the day, tomorrow's
+    // sunrise after sunset. OWM cache wins when that source is selected.
+    function sunEventText() {
         try {
-            var moment = sunrise ? Weather.getSunrise(location, Time.now()) :
-                                   Weather.getSunset(location, Time.now());
-            return formatSunTime(location, moment);
+            var now = Time.now();
+            if (useOwm()) {
+                var sr = owmProp("owmSunrise");
+                var ss = owmProp("owmSunset");
+                var srM = sr != null && sr.length() > 0 ? new Time.Moment(sr.toNumber()) : null;
+                var ssM = ss != null && ss.length() > 0 ? new Time.Moment(ss.toNumber()) : null;
+                if (srM != null && srM.greaterThan(now)) { return formatEpochTime(sr); }
+                if (ssM != null && ssM.greaterThan(now)) { return formatEpochTime(ss); }
+                if (srM != null) { return formatEpochTime(sr); }
+                return "--:--";
+            }
+            var weather = getWeatherSnapshot();
+            var location = mPositionCache != null ? mPositionCache :
+                           (weather == null ? null : weather.observationLocationPosition);
+            if (location == null) { return "--:--"; }
+            var sunrise = Weather.getSunrise(location, now);
+            var sunset = Weather.getSunset(location, now);
+            if (sunrise != null && sunrise.greaterThan(now)) { return formatSunTime(location, sunrise); }
+            if (sunset != null && sunset.greaterThan(now)) { return formatSunTime(location, sunset); }
+            var tomorrow = now.add(new Time.Duration(Gregorian.SECONDS_PER_DAY));
+            sunrise = Weather.getSunrise(location, tomorrow);
+            if (sunrise != null) { return formatSunTime(location, sunrise); }
         } catch (e) {
             return "--:--";
         }
+        return "--:--";
     }
+
+    function genericComplicationText(type) {
+        try {
+            var data = Complications.getComplication(new Complications.Id(type));
+            if (data != null && data.value != null) { return data.value.toString(); }
+        } catch (e) { }
+        return "--";
+    }
+
+    function weeklyDistanceText(type) {
+        try {
+            var data = Complications.getComplication(new Complications.Id(type));
+            if (data != null && data.value != null) {
+                return (data.value / 1000.0).format("%.1f") + "km";
+            }
+        } catch (e) { }
+        return "--";
+    }
+
+    // Race predictions come in seconds; show them in minutes.
+    function racePredictorText(type) {
+        try {
+            var data = Complications.getComplication(new Complications.Id(type));
+            if (data != null && data.value != null) { return raceTimeText(data.value); }
+        } catch (e) { }
+        return "--";
+    }
+
 
     // All 43 selectable values, in the same order as MultiDataSettingsData.
     function buildFieldValues() {
@@ -2041,59 +2110,70 @@ class MultiDataView extends WatchUi.WatchFace {
         var cloud = owmCloud != null ? owmCloud.toNumber() :
                     (current == null ? null : current.cloudCover);
 
-        var sunriseText = owmOn ? formatEpochTime(owmProp("owmSunrise")) : "--:--";
-        if (sunriseText == "--:--") { sunriseText = todaySunEvent(current, true); }
-        var sunsetText = owmOn ? formatEpochTime(owmProp("owmSunset")) : "--:--";
-        if (sunsetText == "--:--") { sunsetText = todaySunEvent(current, false); }
-
         var place = weatherLocation(current);
         if (place != null && place.length() > 14) { place = place.substring(0, 14); }
 
+        // Same order as settings.xml / MultiDataSettingsData.options(), grouped
+        // by category: activity, health, weather, time & date, location, training, device.
         return [
             "None",
+            // Activity
             grouped(monitor.steps),
-            value(heartRate, "--") + "bpm",
-            altitude == null ? "--" : altitude.format("%d") + "m",
-            grouped(activeCalories(monitor.calories)),
-            weeklyMinutes,
-            (stats.battery == null ? "--" : stats.battery.format("%d")) + "%",
-            value(owmTemp != null ? owmTemp.toNumber() : (current == null ? null : current.temperature), "--") + "°",
-            value(low, "--") + "/" + value(high, "--") + "°",
-            value(current == null ? null : current.precipitationChance, "--") + "%",
-            wind == null ? "--km/h" : (wind * 3.6).format("%d") + "km/h",
-            value(owmHum != null ? owmHum.toNumber() : (current == null ? null : current.relativeHumidity), "--") + "%",
-            dayOfWeekText(),
-            value(monitor.calories, "--") + "kcal",
+            value(monitor.stepGoal, "--"),
             distanceText(monitor.distance),
             value(monitor.floorsClimbed, "--"),
+            value(monitor.floorsDescended, "--"),
             value(monitor.floorsClimbedGoal, "--"),
+            value(monitor.metersClimbed, "--") + "m",
+            altitude == null ? "--" : altitude.format("%d") + "m",
+            grouped(activeCalories(monitor.calories)),
+            value(monitor.calories, "--") + "kcal",
             (monitor.activeMinutesDay == null || monitor.activeMinutesDay.total == null)
                 ? "--m" : monitor.activeMinutesDay.total.format("%d") + "m",
+            weeklyMinutes,
             "--",
-            value(monitor.respirationRate, "--") + "br",
-            value(monitor.stressScore, "--"),
-            recoveryText(monitor.timeToRecovery),
-            value(feels, "--") + "°",
-            value(current == null ? null : current.dewPoint, "--") + "°",
-            value(current == null ? null : current.uvIndex, "--") + "UV",
-            pressure == null ? "--hPa" : ((pressure > 2000 ? pressure / 100 : pressure).format("%d")) + "hPa",
-            value(cloud, "--") + "%",
-            value(current == null ? null : current.windBearing, "--") + "°",
-            value(monitor.stepGoal, "--"),
-            value(monitor.floorsDescended, "--"),
-            value(monitor.metersClimbed, "--") + "m",
+            // Health
+            value(heartRate, "--") + "bpm",
             bodyBatteryText(),
             spo2Text(),
             vo2maxText(),
+            value(monitor.respirationRate, "--") + "br",
+            value(monitor.stressScore, "--"),
+            recoveryText(monitor.timeToRecovery),
+            genericComplicationText(Complications.COMPLICATION_TYPE_SLEEP_SCORE),
+            // Weather
+            value(owmTemp != null ? owmTemp.toNumber() : (current == null ? null : current.temperature), "--") + "°",
+            value(low, "--") + "/" + value(high, "--") + "°",
+            value(feels, "--") + "°",
+            value(current == null ? null : current.dewPoint, "--") + "°",
+            value(current == null ? null : current.precipitationChance, "--") + "%",
             precipInfo[:label],
+            wind == null ? "--km/h" : (wind * 3.6).format("%d") + "km/h",
+            value(current == null ? null : current.windBearing, "--") + "°",
+            value(owmHum != null ? owmHum.toNumber() : (current == null ? null : current.relativeHumidity), "--") + "%",
+            pressure == null ? "--hPa" : ((pressure > 2000 ? pressure / 100 : pressure).format("%d")) + "hPa",
+            value(cloud, "--") + "%",
+            value(current == null ? null : current.uvIndex, "--") + "UV",
+            sunEventText(),
+            // Time & date
+            dayOfWeekText(),
             weekOfYearText(),
             nextEventText(),
             notificationCountText(),
-            sunriseText,
-            sunsetText,
-            place == null ? "NO FIX" : place,
             utcTimeText(),
-            localTimeText()
+            localTimeText(),
+            // Location
+            place == null ? "NO FIX" : place,
+            // Training
+            racePredictorText(Complications.COMPLICATION_TYPE_RACE_PREDICTOR_5K),
+            racePredictorText(Complications.COMPLICATION_TYPE_RACE_PREDICTOR_10K),
+            racePredictorText(Complications.COMPLICATION_TYPE_RACE_PREDICTOR_HALF_MARATHON),
+            racePredictorText(Complications.COMPLICATION_TYPE_RACE_PREDICTOR_MARATHON),
+            genericComplicationText(Complications.COMPLICATION_TYPE_TRAINING_STATUS),
+            weeklyDistanceText(Complications.COMPLICATION_TYPE_WEEKLY_RUN_DISTANCE),
+            weeklyDistanceText(Complications.COMPLICATION_TYPE_WEEKLY_BIKE_DISTANCE),
+            // Device
+            (stats.battery == null ? "--" : stats.battery.format("%d")) + "%"
         ];
     }
 }
