@@ -163,9 +163,14 @@ class MultiDataView extends WatchUi.WatchFace {
         if (mWeatherRefreshTimer == null || timer < mWeatherRefreshTimer || timer - mWeatherRefreshTimer >= 300000) {
             mWeatherCache = Weather.getCurrentConditions();
             mWeatherUpdateTime = Time.now();
-            var positionInfo = Position.getInfo();
-            mPositionCache = positionInfo == null ? null : positionInfo.position;
-            mPositionQuality = positionInfo == null ? null : positionInfo.accuracy;
+            try {
+                var positionInfo = Position.getInfo();
+                mPositionCache = positionInfo == null ? null : positionInfo.position;
+                mPositionQuality = positionInfo == null ? null : positionInfo.accuracy;
+            } catch (e) {
+                mPositionCache = null;
+                mPositionQuality = null;
+            }
             mWeatherRefreshTimer = timer;
         }
         return mWeatherCache;
@@ -214,7 +219,12 @@ class MultiDataView extends WatchUi.WatchFace {
 
 
     function vo2maxText() {
-        var profile = UserProfile.getProfile();
+        var profile = null;
+        try {
+            profile = UserProfile.getProfile();
+        } catch (e) {
+            return "--";
+        }
         if (profile == null) { return "--"; }
         var v = profile.vo2maxRunning;
         if (v == null) { v = profile.vo2maxCycling; }
@@ -1736,22 +1746,32 @@ class MultiDataView extends WatchUi.WatchFace {
     }
 
     function latestHeartRate() {
-        var history = ActivityMonitor.getHeartRateHistory(3, true);
-        if (history == null) { return null; }
-        for (var i = 0; i < 3; i += 1) {
-            var sample = history.next();
-            if (sample == null) { return null; }
-            if (sample.heartRate != null && sample.heartRate != ActivityMonitor.INVALID_HR_SAMPLE) {
-                return sample.heartRate;
+        // SensorHistory permission may not be granted yet on a real device;
+        // the API throws in that case, and a watch face must never crash.
+        try {
+            var history = ActivityMonitor.getHeartRateHistory(3, true);
+            if (history == null) { return null; }
+            for (var i = 0; i < 3; i += 1) {
+                var sample = history.next();
+                if (sample == null) { return null; }
+                if (sample.heartRate != null && sample.heartRate != ActivityMonitor.INVALID_HR_SAMPLE) {
+                    return sample.heartRate;
+                }
             }
+        } catch (e) {
+            return null;
         }
         return null;
     }
 
     function latestElevation() {
-        var history = SensorHistory.getElevationHistory({:period => 2, :order => SensorHistory.ORDER_NEWEST_FIRST});
-        var sample = history == null ? null : history.next();
-        return sample == null ? null : sample.data;
+        try {
+            var history = SensorHistory.getElevationHistory({:period => 2, :order => SensorHistory.ORDER_NEWEST_FIRST});
+            var sample = history == null ? null : history.next();
+            return sample == null ? null : sample.data;
+        } catch (e) {
+            return null;
+        }
     }
 
     // ---------------------------------------------------------------------

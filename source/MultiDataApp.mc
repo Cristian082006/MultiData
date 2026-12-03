@@ -49,7 +49,11 @@ class MultiDataApp extends Application.AppBase {
     // watch face receives temporal events, so this is re-applied on every start.
     function scheduleOwmRefresh(immediate as Lang.Boolean) as Void {
         if (Application.Properties.getValue("weatherSource") != 1) {
-            Background.deleteTemporalEvent();
+            try {
+                Background.deleteTemporalEvent();
+            } catch (e) {
+                // No temporal event registered yet: nothing to delete.
+            }
             return;
         }
         // onStart() also runs in the background process; do not overwrite the
