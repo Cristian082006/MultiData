@@ -573,10 +573,10 @@ class MultiDataView extends WatchUi.WatchFace {
         }
         var value = data.value;
         var valueText = value == null ? "" : value.toString();
-        if (type == Complications.COMPLICATION_TYPE_RACE_PREDICTOR_5K || type == Complications.COMPLICATION_TYPE_RACE_PREDICTOR_10K ||
-            type == Complications.COMPLICATION_TYPE_RACE_PREDICTOR_HALF_MARATHON || type == Complications.COMPLICATION_TYPE_RACE_PREDICTOR_MARATHON) {
+        if (type == 27 /* RACE_PREDICTOR_5K */ || type == 28 /* RACE_PREDICTOR_10K */ ||
+            type == 29 /* RACE_PREDICTOR_HALF_MARATHON */ || type == 30 /* RACE_PREDICTOR_MARATHON */) {
             valueText = raceTimeText(value); // seconds -> minutes
-        } else if (type == Complications.COMPLICATION_TYPE_WEEKLY_RUN_DISTANCE || type == Complications.COMPLICATION_TYPE_WEEKLY_BIKE_DISTANCE) {
+        } else if (type == 19 /* WEEKLY_RUN_DISTANCE */ || type == 20 /* WEEKLY_BIKE_DISTANCE */) {
             valueText = value == null ? "--" : (value / 1000.0).format("%.1f") + "km";
         } else if (type == Complications.COMPLICATION_TYPE_RECOVERY_TIME) {
             valueText = recoveryText(value);
@@ -731,10 +731,10 @@ class MultiDataView extends WatchUi.WatchFace {
         var unit = complicationUnit(data.unit);
         if (valueText != "--" && unit.length() > 0) { valueText += unit; }
         var type = id.getType();
-        if (type == Complications.COMPLICATION_TYPE_RACE_PREDICTOR_5K || type == Complications.COMPLICATION_TYPE_RACE_PREDICTOR_10K ||
-            type == Complications.COMPLICATION_TYPE_RACE_PREDICTOR_HALF_MARATHON || type == Complications.COMPLICATION_TYPE_RACE_PREDICTOR_MARATHON) {
+        if (type == 27 /* RACE_PREDICTOR_5K */ || type == 28 /* RACE_PREDICTOR_10K */ ||
+            type == 29 /* RACE_PREDICTOR_HALF_MARATHON */ || type == 30 /* RACE_PREDICTOR_MARATHON */) {
             valueText = raceTimeText(data.value);
-        } else if (type == Complications.COMPLICATION_TYPE_WEEKLY_RUN_DISTANCE || type == Complications.COMPLICATION_TYPE_WEEKLY_BIKE_DISTANCE) {
+        } else if (type == 19 /* WEEKLY_RUN_DISTANCE */ || type == 20 /* WEEKLY_BIKE_DISTANCE */) {
             valueText = data.value == null ? "--" : (data.value / 1000.0).format("%.1f") + "km";
         } else if (type == Complications.COMPLICATION_TYPE_RECOVERY_TIME) {
             valueText = recoveryText(data.value);
@@ -1819,9 +1819,10 @@ class MultiDataView extends WatchUi.WatchFace {
         dc.setColor(C_BG, C_BG);
         dc.clear();
         drawGridLines(dc, lowPower);
+        // Full-screen hands go under the field grid so the fields stay readable.
+        drawAnalogCenter(dc, clock, lowPower);
         var values = buildFieldValues();
         drawFieldGrid(dc, values, lowPower);
-        drawAnalogCenter(dc, clock, lowPower);
         drawDateLine(dc, lowPower);
     }
 
@@ -1866,41 +1867,25 @@ class MultiDataView extends WatchUi.WatchFace {
         }
     }
 
-    // Analog dial in the style of VreDo's big clock: numerals at 12/3/6/9,
-    // thick hour/minute hands, thin accent second hand, accent center dot.
+    // Analog hands spanning the whole screen like VreDo's big clock: no dial
+    // numerals, no tick marks, just thick hour/minute hands, a thin accent
+    // second hand and an accent center dot. Drawn under the field grid.
     function drawAnalogCenter(dc, clock, lowPower) {
         var cx = 227;
-        var cy = 203;
-        var tickColor = lowPower ? C_DIM_ICON : C_ICON;
-        var numColor = lowPower ? C_DIM : C_INK;
+        var cy = 222;
         var accent = lowPower ? C_DIM : C_AMBER_BRIGHT;
-        // Numerals at the four cardinal points, like the big VreDo dial.
-        var labels = ["12", "3", "6", "9"];
-        for (var n = 0; n < 4; n += 1) {
-            var na = (n * 90 - 90) * Math.PI / 180.0;
-            dc.setColor(numColor, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(cx + Math.cos(na) * 48, cy + Math.sin(na) * 48, mMetricFonts[5], labels[n],
-                Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
-        }
-        for (var i = 0; i < 12; i += 1) {
-            var angle = (i * 30 - 90) * Math.PI / 180.0;
-            var inner = i % 3 == 0 ? 55 : 59;
-            dc.setColor(tickColor, Graphics.COLOR_TRANSPARENT);
-            dc.drawLine(cx + Math.cos(angle) * inner, cy + Math.sin(angle) * inner,
-                        cx + Math.cos(angle) * 64, cy + Math.sin(angle) * 64);
-        }
         var hourAngle = (((clock.hour % 12) + clock.min / 60.0) * 30 - 90) * Math.PI / 180.0;
         var minuteAngle = (clock.min * 6 - 90) * Math.PI / 180.0;
         var secondAngle = (clock.sec * 6 - 90) * Math.PI / 180.0;
         dc.setColor(lowPower ? C_DIM : C_TIME, Graphics.COLOR_TRANSPARENT);
-        drawThickLine(dc, cx, cy, cx + Math.cos(hourAngle) * 38, cy + Math.sin(hourAngle) * 38, 5);
-        drawThickLine(dc, cx, cy, cx + Math.cos(minuteAngle) * 56, cy + Math.sin(minuteAngle) * 56, 4);
+        drawThickLine(dc, cx, cy, cx + Math.cos(hourAngle) * 120, cy + Math.sin(hourAngle) * 120, 6);
+        drawThickLine(dc, cx, cy, cx + Math.cos(minuteAngle) * 185, cy + Math.sin(minuteAngle) * 185, 5);
         if (!lowPower) {
             dc.setColor(accent, Graphics.COLOR_TRANSPARENT);
-            drawThickLine(dc, cx, cy, cx + Math.cos(secondAngle) * 62, cy + Math.sin(secondAngle) * 62, 2);
+            drawThickLine(dc, cx, cy, cx + Math.cos(secondAngle) * 212, cy + Math.sin(secondAngle) * 212, 2);
         }
         dc.setColor(accent, accent);
-        dc.fillCircle(cx, cy, lowPower ? 2 : 4);
+        dc.fillCircle(cx, cy, lowPower ? 3 : 5);
     }
 
     function drawDateLine(dc, lowPower) {
@@ -2040,6 +2025,9 @@ class MultiDataView extends WatchUi.WatchFace {
         return "--:--";
     }
 
+    // The complication-type constants are evaluated inside the try block: on
+    // devices with an older CIQ version the symbol does not exist and referencing
+    // it throws a Symbol Not Found error, which must not crash the watch face.
     function genericComplicationText(type) {
         try {
             var data = Complications.getComplication(new Complications.Id(type));
@@ -2048,12 +2036,32 @@ class MultiDataView extends WatchUi.WatchFace {
         return "--";
     }
 
-    function weeklyDistanceText(type) {
+    function sleepScoreText() {
         try {
-            var data = Complications.getComplication(new Complications.Id(type));
-            if (data != null && data.value != null) {
-                return (data.value / 1000.0).format("%.1f") + "km";
-            }
+            return genericComplicationText(42 as Complications.Type) /* COMPIFICATION_TYPE_SLEEP_SCORE */;
+        } catch (e) { }
+        return "--";
+    }
+
+    function trainingStatusText() {
+        try {
+            return genericComplicationText(26 as Complications.Type) /* COMPIFICATION_TYPE_TRAINING_STATUS */;
+        } catch (e) { }
+        return "--";
+    }
+
+    function weeklyRunText() {
+        try {
+            var data = Complications.getComplication(new Complications.Id(19 as Complications.Type) /* WEEKLY_RUN_DISTANCE */);
+            if (data != null && data.value != null) { return (data.value / 1000.0).format("%.1f") + "km"; }
+        } catch (e) { }
+        return "--";
+    }
+
+    function weeklyBikeText() {
+        try {
+            var data = Complications.getComplication(new Complications.Id(20 as Complications.Type) /* WEEKLY_BIKE_DISTANCE */);
+            if (data != null && data.value != null) { return (data.value / 1000.0).format("%.1f") + "km"; }
         } catch (e) { }
         return "--";
     }
@@ -2064,6 +2072,26 @@ class MultiDataView extends WatchUi.WatchFace {
             var data = Complications.getComplication(new Complications.Id(type));
             if (data != null && data.value != null) { return raceTimeText(data.value); }
         } catch (e) { }
+        return "--";
+    }
+
+    function race5kText() {
+        try { return racePredictorText(27 as Complications.Type) /* RACE_PREDICTOR_5K */; } catch (e) { }
+        return "--";
+    }
+
+    function race10kText() {
+        try { return racePredictorText(28 as Complications.Type) /* RACE_PREDICTOR_10K */; } catch (e) { }
+        return "--";
+    }
+
+    function raceHalfText() {
+        try { return racePredictorText(29 as Complications.Type) /* RACE_PREDICTOR_HALF_MARATHON */; } catch (e) { }
+        return "--";
+    }
+
+    function raceMarathonText() {
+        try { return racePredictorText(30 as Complications.Type) /* RACE_PREDICTOR_MARATHON */; } catch (e) { }
         return "--";
     }
 
@@ -2140,7 +2168,7 @@ class MultiDataView extends WatchUi.WatchFace {
             value(monitor.respirationRate, "--") + "br",
             value(monitor.stressScore, "--"),
             recoveryText(monitor.timeToRecovery),
-            genericComplicationText(Complications.COMPLICATION_TYPE_SLEEP_SCORE),
+            sleepScoreText(),
             // Weather
             value(owmTemp != null ? owmTemp.toNumber() : (current == null ? null : current.temperature), "--") + "°",
             value(low, "--") + "/" + value(high, "--") + "°",
@@ -2165,13 +2193,13 @@ class MultiDataView extends WatchUi.WatchFace {
             // Location
             place == null ? "NO FIX" : place,
             // Training
-            racePredictorText(Complications.COMPLICATION_TYPE_RACE_PREDICTOR_5K),
-            racePredictorText(Complications.COMPLICATION_TYPE_RACE_PREDICTOR_10K),
-            racePredictorText(Complications.COMPLICATION_TYPE_RACE_PREDICTOR_HALF_MARATHON),
-            racePredictorText(Complications.COMPLICATION_TYPE_RACE_PREDICTOR_MARATHON),
-            genericComplicationText(Complications.COMPLICATION_TYPE_TRAINING_STATUS),
-            weeklyDistanceText(Complications.COMPLICATION_TYPE_WEEKLY_RUN_DISTANCE),
-            weeklyDistanceText(Complications.COMPLICATION_TYPE_WEEKLY_BIKE_DISTANCE),
+            race5kText(),
+            race10kText(),
+            raceHalfText(),
+            raceMarathonText(),
+            trainingStatusText(),
+            weeklyRunText(),
+            weeklyBikeText(),
             // Device
             (stats.battery == null ? "--" : stats.battery.format("%d")) + "%"
         ];
