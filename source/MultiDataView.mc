@@ -1761,9 +1761,9 @@ class MultiDataView extends WatchUi.WatchFace {
 
     function slotPositions() {
         return [
-            [140, 30, 160], [314, 30, 160],
-            [90, 74, 126], [227, 74, 126], [364, 74, 126],
-            [90, 118, 126], [227, 118, 126], [364, 118, 126],
+            [172, 54, 110], [282, 54, 110],
+            [110, 94, 110], [227, 94, 110], [344, 94, 110],
+            [90, 132, 126], [227, 132, 126], [364, 132, 126],
             [90, 312, 126], [227, 312, 126], [364, 312, 126],
             [140, 358, 160], [314, 358, 160],
             [140, 404, 160], [314, 404, 160]
@@ -1809,11 +1809,11 @@ class MultiDataView extends WatchUi.WatchFace {
     // boundary and vertical rules between the fields of each row.
     function drawGridLines(dc, lowPower) {
         dc.setColor(lowPower ? C_LINE_DIM : C_LINE, Graphics.COLOR_TRANSPARENT);
-        var rowCenters = [30, 74, 118, 312, 358, 404];
+        var rowCenters = [54, 94, 132, 312, 358, 404];
         var band = 22;
         // Horizontal rules below every row, plus one closing the center gap
         // above the first lower row (y = 290).
-        var rules = [52, 96, 140, 290, 334, 380, 426];
+        var rules = [76, 116, 154, 290, 334, 380, 426];
         for (var r = 0; r < rules.size(); r += 1) {
             dc.drawLine(56, rules[r], 398, rules[r]);
         }

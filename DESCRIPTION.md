@@ -30,7 +30,7 @@ GPS location with configurable fallback city). A background service refreshes
 OpenWeatherMap data every 5 minutes and caches it on the watch.
 
 Supports AMOLED partial updates (live seconds at low burn-in) and Always-On Display.
-Tested on fenix 8 47mm/51mm, tactix 8, quatix 8 and fenix 7 / quatix 7.
+Tested on fenix 8 43mm/47mm/51mm (incl. Solar and Pro), tactix 8, quatix 8 and fenix 7 / quatix 7.
 
 ## Long description (RO)
 MultiData este un watch face stil „Data Wall" inspirat din Dialforge. Are 15 câmpuri de
@@ -52,4 +52,4 @@ locație GPS cu oraș fallback configurabil). Un serviciu în fundal reîmprosp�
 datele OpenWeatherMap la fiecare 5 minute și le păstrează în cache pe ceas.
 
 Suportă actualizări parțiale AMOLED (secunde live cu burn-in redus) și Always-On Display.
-Testat pe fenix 8 47mm/51mm, tactix 8, quatix 8 și fenix 7 / quatix 7.
+Testat pe fenix 8 43mm/47mm/51mm (inclusiv Solar și Pro), tactix 8, quatix 8 și fenix 7 / quatix 7.
