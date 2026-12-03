@@ -1,0 +1,8 @@
+# Build artifacts
+*.prg
+*.iq
+*.debug.xml
+bin/
+out/
+build/
+.DS_Store

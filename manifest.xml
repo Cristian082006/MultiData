@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<iq:manifest xmlns:iq="http://www.garmin.com/xml/connectiq" version="3">
+    <iq:application id="2715670E-A522-458E-B7A5-AAEACD01BEDB"
+                    type="watchface"
+                    name="@Strings.AppName"
+                    launcherIcon="@Drawables.LauncherIcon"
+                    entry="MultiDataApp"
+                    minApiLevel="5.1.0">
+        <iq:products>
+            <iq:product id="fenix847mm" />
+            <iq:product id="fenix7" />
+        </iq:products>
+        <iq:permissions>
+            <iq:uses-permission id="Positioning" />
+            <iq:uses-permission id="SensorHistory" />
+            <iq:uses-permission id="UserProfile" />
+            <iq:uses-permission id="ComplicationSubscriber" />
+            <iq:uses-permission id="Background" />
+            <iq:uses-permission id="Communications" />
+        </iq:permissions>
+        <iq:languages>
+            <iq:language>eng</iq:language>
+        </iq:languages>
+    </iq:application>
+</iq:manifest>
