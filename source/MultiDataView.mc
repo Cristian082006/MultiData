@@ -69,31 +69,31 @@ class MultiDataView extends WatchUi.WatchFace {
         WatchFace.initialize();
         mEditMode = editMode;
         var faces = ["RobotoCondensedBold", "RobotoBold", "RobotoCondensedRegular", "RobotoRegular"];
-        mValueFont = Graphics.getVectorFont({:face => faces, :size => 38});
+        mValueFont = Graphics.getVectorFont({:face => faces, :size => 40});
         mComplicationFont = Graphics.getVectorFont({:face => faces, :size => 48});
         mCompactFont = mValueFont;
-        mSmallFont = Graphics.getVectorFont({:face => faces, :size => 32});
+        mSmallFont = Graphics.getVectorFont({:face => faces, :size => 34});
         mTempFont = Graphics.getVectorFont({:face => faces, :size => 70});
-        mTimeFont = Graphics.getVectorFont({:face => faces, :size => 96});
+        mTimeFont = Graphics.getVectorFont({:face => faces, :size => 116});
         mDigitalFont = Graphics.getVectorFont({:face => ["RobotoCondensedBold", "RobotoBold"], :size => 64});
-        mDateFont = Graphics.getVectorFont({:face => faces, :size => 38});
+        mDateFont = Graphics.getVectorFont({:face => faces, :size => 40});
         mDialFont = Graphics.getVectorFont({:face => faces, :size => 66});
-        mLocationFont = Graphics.getVectorFont({:face => faces, :size => 38});
+        mLocationFont = Graphics.getVectorFont({:face => faces, :size => 40});
         mMetricFonts = [
-            mValueFont,
-            Graphics.getVectorFont({:face => faces, :size => 34}),
-            Graphics.getVectorFont({:face => faces, :size => 30}),
-            Graphics.getVectorFont({:face => faces, :size => 26}),
-            Graphics.getVectorFont({:face => faces, :size => 22}),
+            Graphics.getVectorFont({:face => faces, :size => 40}),
+            Graphics.getVectorFont({:face => faces, :size => 36}),
+            Graphics.getVectorFont({:face => faces, :size => 32}),
+            Graphics.getVectorFont({:face => faces, :size => 28}),
+            Graphics.getVectorFont({:face => faces, :size => 24}),
             Graphics.getVectorFont({:face => faces, :size => 20}),
             Graphics.getVectorFont({:face => faces, :size => 18}),
-            Graphics.getVectorFont({:face => faces, :size => 16})
+            Graphics.getVectorFont({:face => faces, :size => 14})
         ];
         mBaseFonts = [mValueFont, mSmallFont, mTempFont, mTimeFont, mDigitalFont, mDateFont, mDialFont, mLocationFont,
                       mComplicationFont,
                       mMetricFonts[0], mMetricFonts[1], mMetricFonts[2], mMetricFonts[3],
                       mMetricFonts[4], mMetricFonts[5], mMetricFonts[6], mMetricFonts[7]];
-        mBaseFontSizes = [38, 32, 70, 96, 64, 38, 66, 38, 48, 38, 34, 30, 26, 22, 20, 18, 16];
+        mBaseFontSizes = [40, 34, 70, 116, 64, 40, 66, 40, 48, 40, 36, 32, 28, 24, 20, 18, 14];
     }
 
     function onEnterSleep() { mLowPower = true; }
@@ -1929,7 +1929,7 @@ class MultiDataView extends WatchUi.WatchFace {
     }
 
     function fitSlotFont(dc, text, maxWidth) {
-        var candidates = [mMetricFonts[1], mMetricFonts[2], mMetricFonts[3],
+        var candidates = [mMetricFonts[0], mMetricFonts[1], mMetricFonts[2], mMetricFonts[3],
                           mMetricFonts[4], mMetricFonts[5], mMetricFonts[6]];
         for (var i = 0; i < candidates.size(); i += 1) {
             if (dc.getTextWidthInPixels(text, candidates[i]) <= maxWidth) { return candidates[i]; }
