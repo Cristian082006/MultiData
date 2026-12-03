@@ -1937,24 +1937,29 @@ class MultiDataView extends WatchUi.WatchFace {
         return mMetricFonts[7];
     }
 
-    // Icon per option, same order as settings.xml (50 options, grouped by category).
+    // Icon per option, same order as settings.xml (50 options, grouped by
+    // category) and same icon ids as VreDoWatchFace's metricIcons().
     function fieldIcon(idx) {
         var icons = [-1,
-                     0, 23, 21, 22, 34, 23, 35, 5, 4, 20, 7, 7, 25,
+                     0, 33, 21, 22, 34, 23, 35, 5, 4, 20, 24, 7, 25,
                      1, 15, 36, -1, 26, 27, 28, 28,
-                     17, 18, 29, 30, 16, 14, 19, 32, 16, 31, 3, 2, 2,
-                     13, 37, 13, 38, 24, 24, -2,
+                     17, 18, 29, 30, 14, 14, 19, 32, 16, 31, 3, 2, 2,
+                     13, 37, 38, 38, 24, 24, -2,
                      33, 33, 33, 33, 20, 21, 21,
                      6];
         if (idx < 0 || idx >= icons.size()) { return -1; }
         return icons[idx];
     }
 
+    // Same accent palette as VreDoWatchFace's metricAccent(), keyed by icon id.
     function fieldIconColor(idx) {
-        if (idx == 14) { return C_RED; }          // heart rate
-        if (idx == 15) { return C_BLUE; }         // Body Battery
-        if (idx == 34) { return C_AMBER_BRIGHT; } // sun event
-        return C_ICON;
+        var icon = fieldIcon(idx);
+        if (icon == 0 || icon == 4) { return 0xFFB04B; }   // steps, active calories
+        if (icon == 1) { return 0xFF6E73; }               // heart rate
+        if (icon == 5) { return 0xA8DDEB; }               // elevation
+        if (icon == 6) { return 0x70D9A0; }               // battery
+        if (icon >= 8 && icon <= 12) { return 0x6FB7E8; } // weather detail icons
+        return 0xD6B641;                                  // default amber
     }
 
     function formatClock(clock, use24) {
@@ -2116,6 +2121,12 @@ class MultiDataView extends WatchUi.WatchFace {
         var current = getWeatherSnapshot();
         if (low == null && current != null) { low = current.lowTemperature; }
         if (high == null && current != null) { high = current.highTemperature; }
+        // Low/High includes the current temperature too (like VreDo), so a cold
+        // morning before the forecast updates still shows a correct minimum.
+        if (current != null && current.temperature != null) {
+            if (low == null || current.temperature < low) { low = current.temperature; }
+            if (high == null || current.temperature > high) { high = current.temperature; }
+        }
 
         var owmOn = useOwm();
         var owmTemp = owmOn ? owmProp("owmTemp") : null;
@@ -2181,7 +2192,7 @@ class MultiDataView extends WatchUi.WatchFace {
             value(owmHum != null ? owmHum.toNumber() : (current == null ? null : current.relativeHumidity), "--") + "%",
             pressure == null ? "--hPa" : ((pressure > 2000 ? pressure / 100 : pressure).format("%d")) + "hPa",
             value(cloud, "--") + "%",
-            value(current == null ? null : current.uvIndex, "--") + "UV",
+            value(current == null ? null : current.uvIndex, "--") + " UV",
             sunEventText(),
             // Time & date
             dayOfWeekText(),
