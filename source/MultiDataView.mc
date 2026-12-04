@@ -232,11 +232,19 @@ class MultiDataView extends WatchUi.WatchFace {
     }
 
     function precipConditionLabel(c) {
+        // All Garmin rain/showers/drizzle variants map to "Rain" (same as VreDo v1.7.1).
         if (c == Weather.CONDITION_RAIN || c == Weather.CONDITION_HEAVY_RAIN || c == Weather.CONDITION_LIGHT_RAIN ||
-            c == Weather.CONDITION_SHOWERS || c == Weather.CONDITION_DRIZZLE) { return "Rain"; }
+            c == Weather.CONDITION_SHOWERS || c == Weather.CONDITION_LIGHT_SHOWERS || c == Weather.CONDITION_HEAVY_SHOWERS ||
+            c == Weather.CONDITION_SCATTERED_SHOWERS || c == Weather.CONDITION_CHANCE_OF_SHOWERS ||
+            c == Weather.CONDITION_DRIZZLE || c == Weather.CONDITION_CLOUDY_CHANCE_OF_RAIN ||
+            c == Weather.CONDITION_UNKNOWN_PRECIPITATION) { return "Rain"; }
         if (c == Weather.CONDITION_SNOW || c == Weather.CONDITION_HEAVY_SNOW || c == Weather.CONDITION_LIGHT_SNOW ||
-            c == Weather.CONDITION_FLURRIES) { return "Snow"; }
-        if (c == Weather.CONDITION_SLEET || c == Weather.CONDITION_WINTRY_MIX || c == Weather.CONDITION_RAIN_SNOW) { return "Sleet"; }
+            c == Weather.CONDITION_FLURRIES || c == Weather.CONDITION_CHANCE_OF_SNOW ||
+            c == Weather.CONDITION_CLOUDY_CHANCE_OF_SNOW) { return "Snow"; }
+        if (c == Weather.CONDITION_SLEET || c == Weather.CONDITION_WINTRY_MIX || c == Weather.CONDITION_RAIN_SNOW ||
+            c == Weather.CONDITION_LIGHT_RAIN_SNOW || c == Weather.CONDITION_HEAVY_RAIN_SNOW ||
+            c == Weather.CONDITION_CHANCE_OF_RAIN_SNOW || c == Weather.CONDITION_CLOUDY_CHANCE_OF_RAIN_SNOW ||
+            c == Weather.CONDITION_ICE || c == Weather.CONDITION_ICE_SNOW) { return "Sleet"; }
         if (c == Weather.CONDITION_HAIL) { return "Hail"; }
         if (c == Weather.CONDITION_FREEZING_RAIN) { return "FrzRain"; }
         return null;
@@ -249,7 +257,7 @@ class MultiDataView extends WatchUi.WatchFace {
         var current = getWeatherSnapshot();
         if (current != null && current.condition != null) {
             var label = precipConditionLabel(current.condition);
-            if (label != null) { return {:label => label, :when => "acum"}; }
+            if (label != null) { return {:label => label, :when => "now"}; }
         }
         var now = Time.now();
         var hourly = Weather.getHourlyForecast();
@@ -261,13 +269,15 @@ class MultiDataView extends WatchUi.WatchFace {
                 if (hour.forecastTime != null && !hour.forecastTime.greaterThan(now)) { continue; }
                 if (hour.forecastTime != null && hour.forecastTime.greaterThan(horizon)) { break; }
                 var lbl = precipConditionLabel(hour.condition);
+                // Hourly entries without a condition still count when chance >= 50%.
+                if (lbl == null && hour.precipitationChance != null && hour.precipitationChance >= 50) { lbl = "Rain"; }
                 if (lbl != null) {
-                    var when = "acum";
+                    var when = "now";
                     if (hour.forecastTime != null) {
                         var hours = Math.floor((hour.forecastTime.value() - now.value()) / 3600);
-                        if (hours <= 0) { when = "acum"; }
+                        if (hours <= 0) { when = "now"; }
                         else if (hours < 24) { when = "in " + hours.format("%d") + "h"; }
-                        else { when = "in " + Math.round(hours / 24.0).format("%d") + "z"; }
+                        else { when = "in " + Math.round(hours / 24.0).format("%d") + "d"; }
                     }
                     return {:label => lbl, :when => when};
                 }
@@ -288,7 +298,7 @@ class MultiDataView extends WatchUi.WatchFace {
                 if (dlbl == null) { dlbl = "Rain"; }
                 var days = Math.round((ft.value() - now.value()) / 86400.0);
                 if (days < 1) { days = 1; }
-                return {:label => dlbl, :when => "in " + days.format("%d") + "z"};
+                return {:label => dlbl, :when => "in " + days.format("%d") + "d"};
             }
         }
         return current != null && current.condition != null ? none : {:label => "--", :when => null};
@@ -430,8 +440,22 @@ class MultiDataView extends WatchUi.WatchFace {
 
     function recoveryText(mins) {
         if (mins == null) { return "--"; }
+        if (mins > 5000) { mins = mins / 60; } // some providers send seconds
+        else if (mins <= 48) { mins = mins * 60; } // some providers send hours
         if (mins >= 120) { return (mins / 60).format("%d") + "h"; }
         return mins.format("%d") + "m";
+    }
+
+    // Barometric pressure as a weather tendency symbol (level-based, no history).
+    function pressureSymbol(pressure) {
+        if (pressure == null) { return "--"; }
+        var p = pressure;
+        if (p > 2000) { p = p / 100; } // Pa -> hPa
+        if (p >= 1022) { return "sunny"; }
+        if (p >= 1012) { return "fair"; }
+        if (p >= 1002) { return "cloudy"; }
+        if (p >= 992) { return "rain"; }
+        return "storm";
     }
 
     // Race predictions come in seconds; show them in minutes.
@@ -1389,6 +1413,7 @@ class MultiDataView extends WatchUi.WatchFace {
             dc.fillCircle(x - 4, y + 9, 1.6);
             dc.fillCircle(x, y + 7, 1.6);
             dc.fillCircle(x + 4, y + 9, 1.6);
+        } else if (kind == 14) { // plain cloud, no precipitation ("None"/"--")
         } else { // freezing rain
             dc.drawLine(x - 4, y + 7, x - 5, y + 11);
             dc.fillCircle(x + 4, y + 9, 1.4);
@@ -1895,6 +1920,10 @@ class MultiDataView extends WatchUi.WatchFace {
         dc.setColor(lowPower ? C_DIM : C_AMBER, Graphics.COLOR_TRANSPARENT);
         dc.drawText(227, 274, mMetricFonts[1], text,
             Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+        // App version under the date, like VreDo.
+        dc.setColor(0x8A9099, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(227, 302, mMetricFonts[7], APP_VERSION,
+            Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
     }
 
     function drawFieldGrid(dc, values, lowPower) {
@@ -1913,7 +1942,8 @@ class MultiDataView extends WatchUi.WatchFace {
         var icon = fieldIcon(idx);
         var iconWidth = icon == -1 ? 0 : 18;
         var gap = iconWidth > 0 ? 5 : 0;
-        var font = fitSlotFont(dc, text, width - iconWidth - gap);
+        // Training status text is long ("productive"); draw it with the smallest font.
+        var font = idx == 46 ? mMetricFonts[7] : fitSlotFont(dc, text, width - iconWidth - gap);
         var textWidth = dc.getTextWidthInPixels(text, font);
         var totalWidth = iconWidth + gap + textWidth;
         var left = x - totalWidth / 2;
@@ -2050,7 +2080,7 @@ class MultiDataView extends WatchUi.WatchFace {
 
     function trainingStatusText() {
         try {
-            return genericComplicationText(26 as Complications.Type) /* COMPIFICATION_TYPE_TRAINING_STATUS */;
+            return genericComplicationText(26 as Complications.Type) /* COMPIFICATION_TYPE_TRAINING_STATUS */.toLower();
         } catch (e) { }
         return "--";
     }
@@ -2190,7 +2220,7 @@ class MultiDataView extends WatchUi.WatchFace {
             wind == null ? "--km/h" : (wind * 3.6).format("%d") + "km/h",
             value(current == null ? null : current.windBearing, "--") + "°",
             value(owmHum != null ? owmHum.toNumber() : (current == null ? null : current.relativeHumidity), "--") + "%",
-            pressure == null ? "--hPa" : ((pressure > 2000 ? pressure / 100 : pressure).format("%d")) + "hPa",
+            pressureSymbol(pressure),
             value(cloud, "--") + "%",
             value(current == null ? null : current.uvIndex, "--") + " UV",
             sunEventText(),
