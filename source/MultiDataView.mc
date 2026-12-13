@@ -1,3 +1,4 @@
+using Toybox.Activity;
 using Toybox.ActivityMonitor;
 using Toybox.Application;
 using Toybox.Application.WatchFaceConfig;
@@ -14,7 +15,7 @@ using Toybox.WatchUi;
 using Toybox.Weather;
 
 class MultiDataView extends WatchUi.WatchFace {
-    const APP_VERSION = "v1.0.0";
+    const APP_VERSION = "v1.15";
 
     // Data Wall palette sampled from the reference screenshot.
     const C_BG = 0x000000;
@@ -37,6 +38,7 @@ class MultiDataView extends WatchUi.WatchFace {
     var mSmallFont = null;
     var mTempFont = null;
     var mTimeFont = null;
+    var mWallTimeFont = null;
     var mDigitalFont = null;
     var mDateFont = null;
     var mDialFont = null;
@@ -49,6 +51,12 @@ class MultiDataView extends WatchUi.WatchFace {
     var mCurrentScale = null;
     var mWeatherCache = null;
     var mWeatherRefreshTimer = null;
+    var mHourlyForecast = null;
+    var mSportTotals = null;
+    var mSportTotalsTimer = null;
+    var mSportTotalsDay = null;
+    var mDailyForecast = null;
+    var mPositionRefreshTimer = null;
     var mPositionCache = null;
     var mPositionQuality = null;
     // Last confirmed place. The label only moves after a real (>3 km) move, so a
@@ -64,6 +72,10 @@ class MultiDataView extends WatchUi.WatchFace {
     var mSelectedComplicationIdentifier = null;
     var mPrecipWhen = null;
     var mPrecipLabel = null;
+    var mRainAt = null;
+    // Whether the rain-chance percentage is about snow/sleet, so that slot can swap its
+    // umbrella for a snowflake.
+    var mPrecipChanceSnow = false;
 
     function initialize(editMode) {
         WatchFace.initialize();
@@ -75,6 +87,8 @@ class MultiDataView extends WatchUi.WatchFace {
         mSmallFont = Graphics.getVectorFont({:face => faces, :size => 34});
         mTempFont = Graphics.getVectorFont({:face => faces, :size => 70});
         mTimeFont = Graphics.getVectorFont({:face => faces, :size => 116});
+        // Data Wall digital center: the time fills the whole free band.
+        mWallTimeFont = Graphics.getVectorFont({:face => ["RobotoCondensedBold", "RobotoBold"], :size => 150});
         mDigitalFont = Graphics.getVectorFont({:face => ["RobotoCondensedBold", "RobotoBold"], :size => 64});
         mDateFont = Graphics.getVectorFont({:face => faces, :size => 40});
         mDialFont = Graphics.getVectorFont({:face => faces, :size => 66});
@@ -89,11 +103,11 @@ class MultiDataView extends WatchUi.WatchFace {
             Graphics.getVectorFont({:face => faces, :size => 18}),
             Graphics.getVectorFont({:face => faces, :size => 14})
         ];
-        mBaseFonts = [mValueFont, mSmallFont, mTempFont, mTimeFont, mDigitalFont, mDateFont, mDialFont, mLocationFont,
+        mBaseFonts = [mValueFont, mSmallFont, mTempFont, mTimeFont, mWallTimeFont, mDigitalFont, mDateFont, mDialFont, mLocationFont,
                       mComplicationFont,
                       mMetricFonts[0], mMetricFonts[1], mMetricFonts[2], mMetricFonts[3],
                       mMetricFonts[4], mMetricFonts[5], mMetricFonts[6], mMetricFonts[7]];
-        mBaseFontSizes = [40, 34, 70, 116, 64, 40, 66, 40, 48, 40, 36, 32, 28, 24, 20, 18, 14];
+        mBaseFontSizes = [40, 34, 70, 116, 150, 64, 40, 66, 40, 48, 40, 36, 32, 28, 24, 20, 18, 14];
     }
 
     function onEnterSleep() { mLowPower = true; }
@@ -154,15 +168,27 @@ class MultiDataView extends WatchUi.WatchFace {
         }
     }
 
-    // Garmin supplies a cached weather snapshot; reread it every five minutes when the
-    // watchface gets an update. The provider itself controls when that cache is refreshed.
+    // Garmin keeps the weather snapshot in its own cache; reading it is a cheap lookup,
+    // not a network call. Re-read it once a minute so a fresh observation (rain chance
+    // included) shows up on the next redraw instead of minutes later. When no snapshot
+    // arrived yet, retry soon instead of caching the empty result for a whole minute.
+    const WEATHER_REFRESH_MS = 60000;
+    const WEATHER_RETRY_MS = 5000;
+    const POSITION_REFRESH_MS = 300000;
     var mWeatherUpdateTime = null;
 
-    function getWeatherSnapshot() {
+    function refreshWeather() {
         var timer = System.getTimer();
-        if (mWeatherRefreshTimer == null || timer < mWeatherRefreshTimer || timer - mWeatherRefreshTimer >= 300000) {
-            mWeatherCache = Weather.getCurrentConditions();
-            mWeatherUpdateTime = Time.now();
+        if (mWeatherRefreshTimer != null && timer >= mWeatherRefreshTimer) {
+            var age = timer - mWeatherRefreshTimer;
+            var interval = mWeatherCache == null ? WEATHER_RETRY_MS : WEATHER_REFRESH_MS;
+            if (age < interval) { return; }
+        }
+        mWeatherCache = Weather.getCurrentConditions();
+        mHourlyForecast = Weather.getHourlyForecast();
+        mDailyForecast = Weather.getDailyForecast();
+        if (mWeatherCache != null) { mWeatherUpdateTime = Time.now(); }
+        if (mPositionRefreshTimer == null || timer < mPositionRefreshTimer || timer - mPositionRefreshTimer >= POSITION_REFRESH_MS) {
             try {
                 var positionInfo = Position.getInfo();
                 mPositionCache = positionInfo == null ? null : positionInfo.position;
@@ -171,14 +197,163 @@ class MultiDataView extends WatchUi.WatchFace {
                 mPositionCache = null;
                 mPositionQuality = null;
             }
-            mWeatherRefreshTimer = timer;
+            mPositionRefreshTimer = timer;
         }
+        mWeatherRefreshTimer = timer;
+    }
+
+    function getWeatherSnapshot() {
+        refreshWeather();
         return mWeatherCache;
     }
 
+    function hourlyForecast() {
+        refreshWeather();
+        return mHourlyForecast;
+    }
+
+    function dailyForecast() {
+        refreshWeather();
+        return mDailyForecast;
+    }
+
+    // Connect IQ has no "totals" API and no per-sport distance field, but the watch keeps a
+    // history of the activities it recorded and UserProfile hands it to any app, watch faces
+    // included. Sum today's ones locally, once every five minutes, for the two slots.
+    const SPORT_TOTALS_MS = 300000;
+
+    // Midnight of the current local day: only activities started since then count.
+    function startOfToday() {
+        var today = Gregorian.info(Time.now(), Time.FORMAT_SHORT);
+        return Gregorian.moment({:year => today.year, :month => today.month, :day => today.day,
+            :hour => 0, :minute => 0, :second => 0});
+    }
+
+    function sportDistanceTotals() {
+        var dayStart = startOfToday().value();
+        var timer = System.getTimer();
+        if (mSportTotals != null && mSportTotalsTimer != null && mSportTotalsDay == dayStart &&
+            timer >= mSportTotalsTimer && timer - mSportTotalsTimer < SPORT_TOTALS_MS) {
+            return mSportTotals;
+        }
+        var ski = null;
+        var swim = null;
+        try {
+            var activities = UserProfile.getUserActivityHistory();
+            var activity = activities == null ? null : activities.next();
+            var guard = 0;
+            while (activity != null && guard < 500) {
+                guard += 1;
+                var started = activity.startTime;
+                var meters = activity.distance;
+                if (started != null && started.value() >= dayStart && meters != null && meters > 0) {
+                    var sport = activity.type;
+                    if (sport == Activity.SPORT_SWIMMING) {
+                        swim = (swim == null ? 0 : swim) + meters;
+                    } else if (isSkiSport(sport)) {
+                        ski = (ski == null ? 0 : ski) + meters;
+                    }
+                }
+                activity = activities.next();
+            }
+        } catch (e) {
+        }
+        mSportTotals = {:ski => ski, :swim => swim};
+        mSportTotalsDay = dayStart;
+        mSportTotalsTimer = timer;
+        return mSportTotals;
+    }
+
+    function isSkiSport(sport) {
+        return sport == Activity.SPORT_ALPINE_SKIING || sport == Activity.SPORT_CROSS_COUNTRY_SKIING ||
+            sport == Activity.SPORT_SNOWBOARDING;
+    }
+
+    // Meters as "850m" or "12.3km"; "--" when the history holds nothing for that sport today.
+    function sportDistanceText(meters) {
+        if (meters == null || meters <= 0) { return "--"; }
+        if (meters < 1000) { return meters.format("%d") + "m"; }
+        return (meters / 1000.0).format("%.1f") + "km";
+    }
+
+    // Current conditions often ship without a precipitation chance on real devices, so keep
+    // looking: the next hourly entry that has one, then any hourly entry (a forecast whose
+    // timestamps are all in the past still carries a usable chance), then the daily values.
+    function rainChanceNow(current) {
+        var chance = current == null ? null : current.precipitationChance;
+        if (chance != null) { return chance; }
+        var now = Time.now();
+        var hours = hourlyForecast();
+        if (hours != null) {
+            for (var pass = 0; pass < 2; pass += 1) {
+                for (var i = 0; i < hours.size(); i += 1) {
+                    var hour = hours[i];
+                    if (hour == null || hour.precipitationChance == null) { continue; }
+                    if (pass == 0 && hour.forecastTime != null && !hour.forecastTime.greaterThan(now)) { continue; }
+                    return hour.precipitationChance;
+                }
+            }
+        }
+        var days = dailyForecast();
+        if (days != null) {
+            for (var d = 0; d < days.size(); d += 1) {
+                if (days[d] != null && days[d].precipitationChance != null) { return days[d].precipitationChance; }
+            }
+        }
+        return null;
+    }
+
+    // Garmin's precipitationChance counts every kind of precipitation, snow included, so the
+    // slot shows snow chances as well; only the icon has to follow the kind, otherwise a snow
+    // forecast sits behind a rain umbrella.
+    function isSnowLabel(label) {
+        return label != null && (label.equals("Snow") || label.equals("Sleet"));
+    }
+
+    function precipChanceIsSnow(current) {
+        var now = current == null ? null : current.condition;
+        var label = now == null ? null : precipConditionLabel(now);
+        if (label != null) { return isSnowLabel(label); }
+        // No precipitation happening right now: the percentage comes from the forecast, so
+        // follow the condition of the entry that carries it.
+        var hours = hourlyForecast();
+        if (hours != null) {
+            for (var i = 0; i < hours.size(); i += 1) {
+                var hour = hours[i];
+                if (hour == null) { continue; }
+                if (hour.condition == null && hour.precipitationChance == null) { continue; }
+                return isSnowLabel(hour.condition == null ? null : precipConditionLabel(hour.condition));
+            }
+        }
+        var days = dailyForecast();
+        if (days != null) {
+            for (var d = 0; d < days.size(); d += 1) {
+                if (days[d] == null) { continue; }
+                if (days[d].condition == null && days[d].precipitationChance == null) { continue; }
+                return isSnowLabel(days[d].condition == null ? null : precipConditionLabel(days[d].condition));
+            }
+        }
+        return false;
+    }
+
+    // Rain chance for the slot. When Garmin sends no percentage at all but does send the
+    // conditions, show what the sky is doing instead of a bare "--".
+    function rainChanceText(current) {
+        var chance = rainChanceNow(current);
+        if (chance != null) { return chance.format("%d") + "%"; }
+        if (current == null) { return "--%"; }
+        var label = current.condition == null ? null : precipConditionLabel(current.condition);
+        if (label != null) { return label; }
+        return "Dry";
+    }
+
     function weatherUpdateText() {
-        if (mWeatherUpdateTime == null) { return null; }
-        var i = Gregorian.info(mWeatherUpdateTime, Time.FORMAT_SHORT);
+        // Show when Garmin's observation was taken: that is what tells the wearer
+        // whether the numbers on screen are current.
+        var moment = mWeatherUpdateTime;
+        if (mWeatherCache != null && mWeatherCache.observationTime != null) { moment = mWeatherCache.observationTime; }
+        if (moment == null) { return null; }
+        var i = Gregorian.info(moment, Time.FORMAT_SHORT);
         return "upd " + i.hour.format("%02d") + ":" + i.min.format("%02d");
     }
 
@@ -237,6 +412,8 @@ class MultiDataView extends WatchUi.WatchFace {
             c == Weather.CONDITION_SHOWERS || c == Weather.CONDITION_LIGHT_SHOWERS || c == Weather.CONDITION_HEAVY_SHOWERS ||
             c == Weather.CONDITION_SCATTERED_SHOWERS || c == Weather.CONDITION_CHANCE_OF_SHOWERS ||
             c == Weather.CONDITION_DRIZZLE || c == Weather.CONDITION_CLOUDY_CHANCE_OF_RAIN ||
+            c == Weather.CONDITION_THUNDERSTORMS || c == Weather.CONDITION_SCATTERED_THUNDERSTORMS ||
+            c == Weather.CONDITION_CHANCE_OF_THUNDERSTORMS ||
             c == Weather.CONDITION_UNKNOWN_PRECIPITATION) { return "Rain"; }
         if (c == Weather.CONDITION_SNOW || c == Weather.CONDITION_HEAVY_SNOW || c == Weather.CONDITION_LIGHT_SNOW ||
             c == Weather.CONDITION_FLURRIES || c == Weather.CONDITION_CHANCE_OF_SNOW ||
@@ -260,7 +437,7 @@ class MultiDataView extends WatchUi.WatchFace {
             if (label != null) { return {:label => label, :when => "now"}; }
         }
         var now = Time.now();
-        var hourly = Weather.getHourlyForecast();
+        var hourly = hourlyForecast();
         if (hourly != null) {
             var horizon = now.add(new Time.Duration(2 * Gregorian.SECONDS_PER_DAY));
             for (var i = 0; i < hourly.size(); i += 1) {
@@ -283,7 +460,7 @@ class MultiDataView extends WatchUi.WatchFace {
                 }
             }
         }
-        var daily = Weather.getDailyForecast();
+        var daily = dailyForecast();
         if (daily != null) {
             var dayHorizon = now.add(new Time.Duration(14 * Gregorian.SECONDS_PER_DAY));
             for (var d = 0; d < daily.size(); d += 1) {
@@ -305,17 +482,25 @@ class MultiDataView extends WatchUi.WatchFace {
     }
 
 
+    // Next rain hour for the rain-chance field; hidden when there is none.
+    function rainAtLabel() {
+        if (mRainAt == null || mRainAt.equals("--:--")) { return null; }
+        return mRainAt;
+    }
+
     function precipIconKind(label) {
-        if (label == "Rain") { return 8; }
-        if (label == "Snow") { return 9; }
-        if (label == "Sleet") { return 10; }
-        if (label == "Hail") { return 11; }
-        if (label == "FrzRain") { return 12; }
+        // Monkey C == is a reference compare on strings; use .equals().
+        if (label != null && label.equals("Rain")) { return 8; }
+        if (label != null && label.equals("Snow")) { return 9; }
+        if (label != null && label.equals("Sleet")) { return 10; }
+        if (label != null && label.equals("Hail")) { return 11; }
+        if (label != null && label.equals("FrzRain")) { return 12; }
         return -1;
     }
 
     function complicationIcon(metricIndex, icon) {
         if (metricIndex == 32) { return -1; } // VO2max: value + small label, no icon
+        if (metricIndex == 8 && mPrecipChanceSnow) { return 56; } // snow chance: snowflake, not umbrella
         if (metricIndex == 33 && mPrecipLabel != null) {
             var k = precipIconKind(mPrecipLabel);
             if (k >= 0) { return k; }
@@ -327,8 +512,26 @@ class MultiDataView extends WatchUi.WatchFace {
     function complicationSubtitle(metricIndex) {
         // Only the precipitation forecast carries a secondary line ("in 5h", "in 2z", "acum").
         if (metricIndex == 33 && mPrecipWhen != null) { return mPrecipWhen; }
+        if (metricIndex == 8) { return rainAtLabel(); }
         if (metricIndex == 32) { return "vo2max"; }
         return null;
+    }
+
+    function complicationText(metricIndex, text) {
+        // "None"/"--" precip: show only the plain cloud icon, no text.
+        if (metricIndex == 33 && (mPrecipLabel != null && (mPrecipLabel.equals("None") || mPrecipLabel.equals("--")))) { return ""; }
+        return text;
+    }
+
+    // Keep an overlong complication inside its own lane: shift it right/left so it
+    // does not cross into the neighbouring slot (bounds = [minLeft, maxRight]).
+    function clampGroupLeft(center, groupWidth, bounds) {
+        var groupLeft = center - groupWidth / 2;
+        if (bounds != null) {
+            if (groupLeft + groupWidth > bounds[1]) { groupLeft = bounds[1] - groupWidth; }
+            if (groupLeft < bounds[0]) { groupLeft = bounds[0]; }
+        }
+        return groupLeft;
     }
 
 
@@ -367,13 +570,15 @@ class MultiDataView extends WatchUi.WatchFace {
         var precipInfo = precipForecastInfo();
         mPrecipWhen = precipInfo[:when];
         mPrecipLabel = precipInfo[:label];
+        mRainAt = nextRainTime(getWeatherSnapshot());
+        mPrecipChanceSnow = precipChanceIsSnow(getWeatherSnapshot());
         var monitor = ActivityMonitor.getInfo();
         var heartRate = latestHeartRate();
         var altitude = latestElevation();
         var stats = System.getSystemStats();
         var activeMinutes = monitor.activeMinutesWeek;
         var weeklyMinutes = (activeMinutes == null || activeMinutes.total == null) ? "--m" : activeMinutes.total.format("%d") + "m";
-        var forecast = Weather.getDailyForecast();
+        var forecast = dailyForecast();
         var low = forecast != null && forecast.size() > 0 && forecast[0] != null ? forecast[0].lowTemperature : null;
         var high = forecast != null && forecast.size() > 0 && forecast[0] != null ? forecast[0].highTemperature : null;
         var current = getWeatherSnapshot();
@@ -391,7 +596,7 @@ class MultiDataView extends WatchUi.WatchFace {
         var pressure = current == null ? null : current.pressure;
         var uv = current == null ? null : current.uvIndex;
         var cloud = current == null ? null : current.cloudCover;
-        var values = [grouped(monitor.steps), value(heartRate, "--") + "bpm", altitude == null ? "--" : altitude.format("%d") + "m", grouped(activeCalories(monitor.calories)), weeklyMinutes, (stats.battery == null ? "--" : stats.battery.format("%d")) + "%", value(useOwm() && owmTemp != null ? owmTemp.toNumber() : (current == null ? null : current.temperature), "--") + "°", value(low, "--") + "/" + value(high, "--") + "°", value(current == null ? null : current.precipitationChance, "--") + "%", wind == null ? "--km/h" : (wind * 3.6).format("%d") + "km/h", value(useOwm() && owmHum != null ? owmHum.toNumber() : (current == null ? null : current.relativeHumidity), "--") + "%", dayOfWeekText(), value(monitor.calories, "--") + "kcal", distanceText(monitor.distance), value(monitor.floorsClimbed, "--"), value(monitor.floorsClimbedGoal, "--"), (monitor.activeMinutesDay == null || monitor.activeMinutesDay.total == null) ? "--m" : monitor.activeMinutesDay.total.format("%d") + "m", "--", value(monitor.respirationRate, "--") + "br", value(monitor.stressScore, "--"), recoveryText(monitor.timeToRecovery), value(current == null ? null : current.feelsLikeTemperature, "--") + "°", value(current == null ? null : current.dewPoint, "--") + "°", value(uv, "--") + " UV", pressure == null ? "--hPa" : ((pressure > 2000 ? pressure / 100 : pressure).format("%d")) + "hPa", value(cloud, "--") + "%", value(current == null ? null : current.windBearing, "--") + "°", value(monitor.stepGoal, "--"), value(monitor.floorsDescended, "--"), value(monitor.metersClimbed, "--") + "m",
+        var values = [grouped(monitor.steps), value(heartRate, "--") + "bpm", altitude == null ? "--" : altitude.format("%d") + "m", grouped(activeCalories(monitor.calories)), weeklyMinutes, (stats.battery == null ? "--" : stats.battery.format("%d")) + "%", value(useOwm() && owmTemp != null ? owmTemp.toNumber() : (current == null ? null : current.temperature), "--") + "°", value(low, "--") + "/" + value(high, "--") + "°", rainChanceText(current), wind == null ? "--km/h" : (wind * 3.6).format("%d") + "km/h", value(useOwm() && owmHum != null ? owmHum.toNumber() : (current == null ? null : current.relativeHumidity), "--") + "%", dayOfWeekText(), value(monitor.calories, "--") + "kcal", distanceText(monitor.distance), value(monitor.floorsClimbed, "--"), value(monitor.floorsClimbedGoal, "--"), (monitor.activeMinutesDay == null || monitor.activeMinutesDay.total == null) ? "--m" : monitor.activeMinutesDay.total.format("%d") + "m", "--", value(monitor.respirationRate, "--") + "br", value(monitor.stressScore, "--"), recoveryText(monitor.timeToRecovery), value(current == null ? null : current.feelsLikeTemperature, "--") + "°", value(current == null ? null : current.dewPoint, "--") + "°", value(uv, "--") + " UV", pressure == null ? "--hPa" : ((pressure > 2000 ? pressure / 100 : pressure).format("%d")) + "hPa", value(cloud, "--") + "%", value(current == null ? null : current.windBearing, "--") + "°", value(monitor.stepGoal, "--"), value(monitor.floorsDescended, "--"), value(monitor.metersClimbed, "--") + "m",
             bodyBatteryText(),
             spo2Text(),
             vo2maxText(),
@@ -529,7 +734,8 @@ class MultiDataView extends WatchUi.WatchFace {
             var row = i < 3 ? 0 : 1;
             var center = centers[i % 3];
             var y = row == 0 ? 257 : 304;
-            drawPackedMetricWithFont(dc, center, y + 22, slotWidths[i % 3], complicationIcon(metricIndex, icons[metricIndex]), values[metricIndex], color, lowPower ? color : metricAccent(complicationIcon(metricIndex, icons[metricIndex])), uniformFont, complicationSubtitle(metricIndex));
+            var bnds = center < 181 ? [4, 181] : (center < 272 ? [181, 272] : [272, 450]);
+            drawPackedMetricWithFont(dc, center, y + 22, slotWidths[i % 3], complicationIcon(metricIndex, icons[metricIndex]), complicationText(metricIndex, values[metricIndex]), color, lowPower ? color : metricAccent(complicationIcon(metricIndex, icons[metricIndex])), uniformFont, complicationSubtitle(metricIndex), bnds);
         }
         drawSelectedComplicationOutline(dc);
     }
@@ -589,10 +795,11 @@ class MultiDataView extends WatchUi.WatchFace {
             var centerX = [136, 227, 318][index % 3];
             var centerY = index < 3 ? 279 : 326;
             // VO2max run and bike have different values: take the complication's own value.
-            var text = values[metricIndex];
+            var text = complicationText(metricIndex, values[metricIndex]);
             if (metricIndex == 32 && data.value != null) { text = data.value.toString(); }
+            var bnds = centerX < 181 ? [4, 181] : (centerX < 272 ? [181, 272] : [272, 450]);
             drawPackedMetricWithFont(dc, centerX, centerY, 86, complicationIcon(metricIndex, icons[metricIndex]), text, color,
-                lowPower ? color : metricAccent(complicationIcon(metricIndex, icons[metricIndex])), uniformFont, complicationSubtitle(metricIndex));
+                lowPower ? color : metricAccent(complicationIcon(metricIndex, icons[metricIndex])), uniformFont, complicationSubtitle(metricIndex), bnds);
             return;
         }
         var value = data.value;
@@ -703,6 +910,7 @@ class MultiDataView extends WatchUi.WatchFace {
         if (icon == 5) { return 0xA8DDEB; }
         if (icon == 6) { return 0x70D9A0; }
         if (icon >= 8 && icon <= 12) { return 0x6FB7E8; }
+        if (icon == 56) { return 0xCFE8FF; }
         return 0xD6B641;
     }
 
@@ -738,7 +946,8 @@ class MultiDataView extends WatchUi.WatchFace {
             if (selected == 0) { continue; }
             var mi = selected - 1;
             if (mi < 0 || mi >= values.size()) { continue; }
-            drawPackedWeatherDetail(dc, px, py, 126, complicationIcon(mi, icons[mi]), values[mi], color, lowPower ? color : metricAccent(complicationIcon(mi, icons[mi])), uniformFont, complicationSubtitle(mi));
+            var tb = px < 227 ? [4, 227] : [227, 450];
+            drawPackedWeatherDetail(dc, px, py, 126, complicationIcon(mi, icons[mi]), complicationText(mi, values[mi]), color, lowPower ? color : metricAccent(complicationIcon(mi, icons[mi])), uniformFont, complicationSubtitle(mi), tb);
         }
     }
 
@@ -768,13 +977,13 @@ class MultiDataView extends WatchUi.WatchFace {
         dc.drawText(cx, cy, font, valueText, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
     }
 
-    function drawPackedWeatherDetail(dc, center, y, slotWidth, kind, text, color, iconColor, uniformFont, subtitle) {
+    function drawPackedWeatherDetail(dc, center, y, slotWidth, kind, text, color, iconColor, uniformFont, subtitle, bounds) {
         var iconWidth = kind >= 0 ? 14 : 0;
         var gap = iconWidth > 0 ? 1 : 0;
         var selectedFont = uniformFont;
         var textWidth = dc.getTextWidthInPixels(text, selectedFont);
         var groupWidth = iconWidth + gap + textWidth;
-        var groupLeft = center - groupWidth / 2;
+        var groupLeft = clampGroupLeft(center, groupWidth, bounds);
         if (kind >= 0) { drawMetricIcon(dc, kind, groupLeft + iconWidth / 2, y, iconColor); }
         dc.setColor(color, Graphics.COLOR_TRANSPARENT);
         dc.drawText(groupLeft + iconWidth + gap, y, selectedFont, text, Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
@@ -787,7 +996,7 @@ class MultiDataView extends WatchUi.WatchFace {
     function drawNextSunEvent(dc, weather, lowPower, color) {
         var solar = nextSunEvent(weather);
         var iconColor = lowPower ? color : 0xD6B641;
-        drawPackedMetricWithFont(dc, 227, 92, 256, solar[:sunrise] ? 2 : 3, solar[:time], color, iconColor, mValueFont, null);
+        drawPackedMetricWithFont(dc, 227, 92, 256, solar[:sunrise] ? 2 : 3, solar[:time], color, iconColor, mValueFont, null, null);
     }
 
     function drawWeatherCenter(dc, cx, cy, weather, lowPower, textColor, accent) {
@@ -827,8 +1036,6 @@ class MultiDataView extends WatchUi.WatchFace {
         var weekday = dateInfo.day_of_week.substring(0, 2).toUpper();
         var dateText = weekday + " " + dateInfo.day.format("%02d") + " " + dateInfo.month.toUpper();
         drawCenteredFitText(dc, left + width / 2, top + height / 2, dateText, mValueFont, width - 6, lowPower ? ink : accent);
-        dc.setColor(lowPower ? 0x55595D : 0x8A9099, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(left + width - 10, top + height + 9, mMetricFonts[7], APP_VERSION, Graphics.TEXT_JUSTIFY_RIGHT | Graphics.TEXT_JUSTIFY_VCENTER);
     }
 
     function fitTextFont(dc, text, maxWidth, preferredFont) {
@@ -1109,7 +1316,7 @@ class MultiDataView extends WatchUi.WatchFace {
 
         var low = weather == null ? null : weather.lowTemperature;
         var high = weather == null ? null : weather.highTemperature;
-        var days = Weather.getDailyForecast();
+        var days = dailyForecast();
         if (days != null && days.size() > 0 && days[0] != null) {
             if (low == null) { low = days[0].lowTemperature; }
             if (high == null) { high = days[0].highTemperature; }
@@ -1149,14 +1356,14 @@ class MultiDataView extends WatchUi.WatchFace {
     }
 
 
-    function drawPackedMetricWithFont(dc, center, y, slotWidth, icon, text, color, accent, preferredFont, subtitle) {
+    function drawPackedMetricWithFont(dc, center, y, slotWidth, icon, text, color, accent, preferredFont, subtitle, bounds) {
         // Measure each changing value and fit it after the icon inside its own column.
         var iconWidth = icon >= 0 ? 14 : 0;
         var gap = iconWidth > 0 ? 1 : 0;
         var selectedFont = preferredFont;
         var textWidth = dc.getTextWidthInPixels(text, selectedFont);
         var groupWidth = iconWidth + gap + textWidth;
-        var groupLeft = center - groupWidth / 2;
+        var groupLeft = clampGroupLeft(center, groupWidth, bounds);
         var iconColor = accent == null ? color : accent;
         if (icon >= 0) { drawMetricIcon(dc, icon, groupLeft + iconWidth / 2, y, iconColor); }
         dc.setColor(color, Graphics.COLOR_TRANSPARENT);
@@ -1203,6 +1410,21 @@ class MultiDataView extends WatchUi.WatchFace {
         else if (icon == 36) { drawO2Icon(dc, iconX, iconY, iconColor); }
         else if (icon == 37) { drawWeekIcon(dc, iconX, iconY, iconColor); }
         else if (icon == 38) { drawBellIcon(dc, iconX, iconY, iconColor); }
+        else if (icon == 39) { drawSkiIcon(dc, iconX, iconY, iconColor); }
+        else if (icon == 40) { drawSwimIcon(dc, iconX, iconY, iconColor); }
+        else if (icon == 41) { drawUmbrellaIcon(dc, iconX, iconY, iconColor); }
+        else if (icon == 42) { drawGlobeIcon(dc, iconX, iconY, iconColor); }
+        else if (icon == 43) { drawStopwatchIcon(dc, iconX, iconY, iconColor); }
+        else if (icon == 44) { drawHourglassIcon(dc, iconX, iconY, iconColor); }
+        else if (icon == 45) { drawMoonStarIcon(dc, iconX, iconY, iconColor); }
+        else if (icon == 46) { drawEventIcon(dc, iconX, iconY, iconColor); }
+        else if (icon == 47) { drawRunnerIcon(dc, iconX, iconY, iconColor); }
+        else if (icon == 48) { drawBikeIcon(dc, iconX, iconY, iconColor); }
+        else if (icon == 49) { drawTrainingStatusIcon(dc, iconX, iconY, iconColor); }
+        else if (icon == 50) { drawCloudIcon(dc, iconX, iconY, iconColor); }
+        else if (icon == 51) { drawSunRaysIcon(dc, iconX, iconY, iconColor); }
+        else if (icon >= 52 && icon <= 55) { drawRaceBadgeIcon(dc, iconX, iconY, iconColor, icon); }
+        else if (icon == 56) { drawSnowflakeIcon(dc, iconX, iconY, iconColor); }
     }
 
     function drawThermoIcon(dc, x, y, color) {
@@ -1390,6 +1612,192 @@ class MultiDataView extends WatchUi.WatchFace {
         dc.setColor(color, color);
         dc.fillCircle(x, y + 5, 2.5);
         dc.fillCircle(x, y - 9, 2);
+    }
+
+    // Globe: UTC time, distinct from the local-time clock.
+    function drawGlobeIcon(dc, x, y, color) {
+        dc.setColor(color, Graphics.COLOR_TRANSPARENT);
+        dc.drawCircle(x, y, 10);
+        dc.drawLine(x - 10, y, x + 10, y);
+        dc.drawCircle(x, y, 10);
+        dc.drawLine(x - 6, y - 7, x - 6, y + 7);
+        dc.drawLine(x + 6, y - 7, x + 6, y + 7);
+    }
+
+    // Stopwatch: active minutes today, distinct from the plain clock.
+    function drawStopwatchIcon(dc, x, y, color) {
+        dc.setColor(color, Graphics.COLOR_TRANSPARENT);
+        dc.drawCircle(x, y + 1, 9);
+        dc.drawLine(x - 4, y - 10, x + 4, y - 10);
+        dc.drawLine(x, y - 10, x, y - 8);
+        dc.drawLine(x, y + 1, x, y - 4);
+        dc.drawLine(x, y + 1, x + 4, y + 4);
+    }
+
+    // Hourglass: time left to recover.
+    function drawHourglassIcon(dc, x, y, color) {
+        dc.setColor(color, Graphics.COLOR_TRANSPARENT);
+        dc.drawLine(x - 8, y - 10, x + 8, y - 10);
+        dc.drawLine(x - 8, y + 10, x + 8, y + 10);
+        dc.drawLine(x - 8, y - 10, x + 8, y + 10);
+        dc.drawLine(x + 8, y - 10, x - 8, y + 10);
+        dc.setColor(color, color);
+        dc.fillPolygon([[x - 3, y + 3], [x + 3, y + 3], [x, y + 8]]);
+    }
+
+    // Crescent moon with a star: sleep score, while recovery keeps its own shape.
+    function drawMoonStarIcon(dc, x, y, color) {
+        dc.setColor(color, Graphics.COLOR_TRANSPARENT);
+        dc.drawArc(x - 2, y + 1, 9, Graphics.ARC_CLOCKWISE, 60, 300);
+        dc.drawArc(x + 4, y + 1, 7, Graphics.ARC_COUNTER_CLOCKWISE, 60, 300);
+        dc.setColor(color, color);
+        dc.fillPolygon([[x + 7, y - 9], [x + 8, y - 6], [x + 11, y - 5], [x + 8, y - 4],
+                        [x + 7, y - 1], [x + 6, y - 4], [x + 3, y - 5], [x + 6, y - 6]]);
+    }
+
+    // Calendar with a small clock: the next event, distinct from the notifications bell.
+    function drawEventIcon(dc, x, y, color) {
+        dc.setColor(color, Graphics.COLOR_TRANSPARENT);
+        dc.drawRoundedRectangle(x - 11, y - 10, 16, 15, 3);
+        dc.drawLine(x - 10, y - 5, x + 4, y - 5);
+        dc.drawLine(x - 6, y - 12, x - 6, y - 8);
+        dc.drawCircle(x + 6, y + 5, 5);
+        dc.drawLine(x + 6, y + 5, x + 6, y + 1);
+        dc.drawLine(x + 6, y + 5, x + 9, y + 7);
+    }
+
+    // Running figure: weekly run, distinct from the plain distance route.
+    function drawRunnerIcon(dc, x, y, color) {
+        dc.setColor(color, Graphics.COLOR_TRANSPARENT);
+        dc.drawCircle(x - 2, y - 9, 2.5);
+        dc.drawLine(x - 2, y - 6, x, y);
+        dc.drawLine(x, y, x - 6, y + 9);
+        dc.drawLine(x, y, x + 6, y + 5);
+        dc.drawLine(x + 6, y + 5, x + 7, y + 10);
+        dc.drawLine(x - 2, y - 4, x + 5, y - 1);
+        dc.drawLine(x - 2, y - 4, x - 8, y - 6);
+    }
+
+    // Bicycle: weekly bike, distinct from the plain distance route.
+    function drawBikeIcon(dc, x, y, color) {
+        dc.setColor(color, Graphics.COLOR_TRANSPARENT);
+        dc.drawCircle(x - 7, y + 5, 4);
+        dc.drawCircle(x + 7, y + 5, 4);
+        dc.drawLine(x - 7, y + 5, x - 2, y - 4);
+        dc.drawLine(x - 2, y - 4, x + 4, y - 4);
+        dc.drawLine(x + 4, y - 4, x + 7, y + 5);
+        dc.drawLine(x - 2, y - 4, x + 1, y + 5);
+        dc.drawLine(x + 1, y + 5, x - 7, y + 5);
+        dc.drawLine(x + 4, y - 4, x + 7, y - 8);
+        dc.drawLine(x + 5, y - 8, x + 10, y - 8);
+    }
+
+    // Three rising bars with an arrow: training status.
+    function drawTrainingStatusIcon(dc, x, y, color) {
+        dc.setColor(color, Graphics.COLOR_TRANSPARENT);
+        dc.drawLine(x - 10, y + 10, x - 10, y + 2);
+        dc.drawLine(x - 4, y + 10, x - 4, y - 2);
+        dc.drawLine(x + 2, y + 10, x + 2, y - 7);
+        dc.drawLine(x - 2, y + 1, x + 8, y - 9);
+        dc.drawLine(x + 8, y - 9, x + 3, y - 9);
+        dc.drawLine(x + 8, y - 9, x + 8, y - 4);
+    }
+
+    // Three crossing arms with a tick on each: chance of snow, the counterpart of the umbrella
+    // used for rain.
+    function drawSnowflakeIcon(dc, x, y, color) {
+        dc.setColor(color, Graphics.COLOR_TRANSPARENT);
+        drawThickLine(dc, x, y - 10, x, y + 10, 1);
+        drawThickLine(dc, x - 9, y - 5, x + 9, y + 5, 1);
+        drawThickLine(dc, x + 9, y - 5, x - 9, y + 5, 1);
+        dc.setColor(color, Graphics.COLOR_TRANSPARENT);
+        dc.drawLine(x - 2, y - 8, x, y - 6);
+        dc.drawLine(x + 2, y - 8, x, y - 6);
+        dc.drawLine(x - 2, y + 8, x, y + 6);
+        dc.drawLine(x + 2, y + 8, x, y + 6);
+    }
+
+    // Cloud cover: partly cloudy. A solid sun above right and a solid cloud below left, which
+    // reads as "how much of the sky is covered". Filled shapes and the gap between them keep
+    // both readable at icon size, and the solid cloud stays distinct from the open cloud the
+    // precipitation slots use.
+    function drawCloudIcon(dc, x, y, color) {
+        dc.setColor(color, color);
+        dc.fillCircle(x + 6, y - 5, 3.5);
+        dc.fillCircle(x - 5, y + 3, 4);
+        dc.fillCircle(x - 1, y + 2, 4.5);
+        dc.fillRectangle(x - 9, y + 4, 11, 3);
+        dc.fillCircle(x - 8, y + 5, 1.5);
+        dc.fillCircle(x + 1, y + 5, 1.5);
+    }
+
+    // Sun with rays: UV index, distinct from the sunrise/sunset arcs.
+    function drawSunRaysIcon(dc, x, y, color) {
+        dc.setColor(color, Graphics.COLOR_TRANSPARENT);
+        dc.drawCircle(x, y, 5);
+        dc.drawLine(x, y - 12, x, y - 7);
+        dc.drawLine(x, y + 7, x, y + 12);
+        dc.drawLine(x - 12, y, x - 7, y);
+        dc.drawLine(x + 7, y, x + 12, y);
+        dc.drawLine(x - 9, y - 9, x - 5, y - 5);
+        dc.drawLine(x + 5, y - 5, x + 9, y - 9);
+        dc.drawLine(x - 9, y + 9, x - 5, y + 5);
+        dc.drawLine(x + 5, y + 5, x + 9, y + 9);
+    }
+
+    // Race distance badge: the km figure inside a rounded plate (52=5K, 53=10K, 54=21K, 55=42K).
+    function drawRaceBadgeIcon(dc, x, y, color, kind) {
+        dc.setColor(color, Graphics.COLOR_TRANSPARENT);
+        dc.drawRoundedRectangle(x - 11, y - 9, 22, 18, 4);
+        dc.setColor(color, color);
+        var label = kind == 52 ? "5" : (kind == 53 ? "10" : (kind == 54 ? "21" : "42"));
+        dc.drawText(x, y + 1, Graphics.FONT_XTINY, label,
+            Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+    }
+
+    // Umbrella: reads as "chance of rain" next to the percentage, unlike the plain cloud the
+    // slot used to share with the "no precipitation" state.
+    function drawUmbrellaIcon(dc, x, y, color) {
+        dc.setColor(color, Graphics.COLOR_TRANSPARENT);
+        dc.drawArc(x, y - 2, 9, Graphics.ARC_CLOCKWISE, 180, 360);
+        dc.drawLine(x - 9, y - 2, x + 9, y - 2);
+        dc.drawLine(x, y - 2, x, y + 7);
+        dc.drawLine(x, y + 7, x - 3, y + 7);
+        dc.drawLine(x - 3, y + 7, x - 3, y + 4);
+    }
+
+    // Skier on a ski with a pole, for the skiing distance slot.
+    function drawSkiIcon(dc, x, y, color) {
+        dc.setColor(color, Graphics.COLOR_TRANSPARENT);
+        // Ski under the feet, tip turned up at the leading end.
+        dc.drawLine(x - 9, y + 8, x + 6, y + 8);
+        dc.drawLine(x + 6, y + 8, x + 10, y + 5);
+        // Body leaning forward, pole trailing behind.
+        drawThickLine(dc, x + 1, y + 7, x - 2, y - 2, 2);
+        dc.drawLine(x - 6, y + 7, x - 9, y - 2);
+        dc.setColor(color, color);
+        dc.fillCircle(x - 3, y - 5, 2.5);
+    }
+
+    // Swimmer with a forward arm above the water, for the swimming distance slot.
+    function drawSwimIcon(dc, x, y, color) {
+        dc.setColor(color, Graphics.COLOR_TRANSPARENT);
+        drawThickLine(dc, x - 8, y - 6, x + 1, y - 3, 2);
+        dc.setColor(color, color);
+        dc.fillCircle(x + 6, y - 6, 3);
+        drawWaveIcon(dc, x - 9, y + 4, color);
+        drawWaveIcon(dc, x - 9, y + 9, color);
+    }
+
+    // A single wave crest: four short strokes rising and falling.
+    function drawWaveIcon(dc, x, y, color) {
+        dc.setColor(color, Graphics.COLOR_TRANSPARENT);
+        var step = 4.5;
+        for (var i = 0; i < 4; i += 1) {
+            var x0 = x + i * step;
+            dc.drawLine(x0, y, x0 + step / 2, y - 2);
+            dc.drawLine(x0 + step / 2, y - 2, x0 + step, y);
+        }
     }
 
     function drawPrecipIcon(dc, x, y, kind, color) {
@@ -1744,13 +2152,15 @@ class MultiDataView extends WatchUi.WatchFace {
     function nextRainTime(weather) {
         var location = weather == null ? null : weather.observationLocationPosition;
         if (location == null) { return "--:--"; }
-        var hours = Weather.getHourlyForecast();
+        var hours = hourlyForecast();
         if (hours == null) { return "--:--"; }
         var now = Time.now();
         for (var i = 0; i < hours.size(); i += 1) {
             var hour = hours[i];
             if (hour == null || hour.forecastTime == null || !hour.forecastTime.greaterThan(now)) { continue; }
-            var wetCondition = hour.condition == Weather.CONDITION_RAIN || hour.condition == Weather.CONDITION_LIGHT_RAIN || hour.condition == Weather.CONDITION_HEAVY_RAIN || hour.condition == Weather.CONDITION_THUNDERSTORMS;
+            // Any precipitation counts, snow included: the value next to this subtitle is the
+            // chance of precipitation, not of rain.
+            var wetCondition = hour.condition != null && precipConditionLabel(hour.condition) != null;
             var likelyRain = hour.precipitationChance != null && hour.precipitationChance >= 50;
             if (wetCondition || likelyRain) {
                 var local = Gregorian.localMoment(location, hour.forecastTime);
@@ -1879,7 +2289,7 @@ class MultiDataView extends WatchUi.WatchFace {
     function drawDigitalCenter(dc, clock, lowPower) {
         var use24 = System.getDeviceSettings().is24Hour;
         dc.setColor(lowPower ? C_DIM : C_TIME, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(210, 204, mTimeFont, formatClock(clock, use24),
+        dc.drawText(185, 204, mWallTimeFont, formatClock(clock, use24),
             Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
         if (lowPower) { return; }
         dc.setColor(C_SECONDS, Graphics.COLOR_TRANSPARENT);
@@ -1890,6 +2300,10 @@ class MultiDataView extends WatchUi.WatchFace {
             dc.drawText(336, 232, mMetricFonts[7], clock.hour < 12 ? "AM" : "PM",
                 Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
         }
+        // App version small on the right side, on the time's line.
+        dc.setColor(0x8A9099, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(448, 204, mMetricFonts[7], APP_VERSION,
+            Graphics.TEXT_JUSTIFY_RIGHT | Graphics.TEXT_JUSTIFY_VCENTER);
     }
 
     // Analog hands spanning the whole screen like VreDo's big clock: no dial
@@ -1920,10 +2334,6 @@ class MultiDataView extends WatchUi.WatchFace {
         dc.setColor(lowPower ? C_DIM : C_AMBER, Graphics.COLOR_TRANSPARENT);
         dc.drawText(227, 274, mMetricFonts[1], text,
             Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
-        // App version under the date, like VreDo.
-        dc.setColor(0x8A9099, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(227, 302, mMetricFonts[7], APP_VERSION,
-            Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
     }
 
     function drawFieldGrid(dc, values, lowPower) {
@@ -1938,14 +2348,50 @@ class MultiDataView extends WatchUi.WatchFace {
         }
     }
 
-    function drawField(dc, x, y, width, idx, text, lowPower) {
+    // Small secondary line under the value, same as the complications slots:
+    // VO2max gets "vo2max", the precipitation forecast gets its "when" ("in 5h", "now").
+    function fieldSubtitle(idx) {
+        if (idx == 17) { return "vo2max"; }
+        if (idx == 26) { return rainAtLabel(); }
+        if (idx == 27 && mPrecipWhen != null) { return mPrecipWhen; }
+        return null;
+    }
+
+    // Precip forecast and rain chance: the "when" line sits on the right of the value.
+    function fieldSubtitleOnRight(idx) {
+        return idx == 26 || idx == 27;
+    }
+
+    // The precipitation forecast follows the condition (rain/snow/sleet/hail/freezing
+    // rain), or the plain cloud when nothing is coming.
+    function fieldIconDynamic(idx) {
         var icon = fieldIcon(idx);
+        if (idx == 27 && mPrecipLabel != null) {
+            var k = precipIconKind(mPrecipLabel);
+            return k >= 0 ? k : 14;
+        }
+        // Rain chance shows the kind of precipitation the percentage is about: umbrella for
+        // rain, snowflake once snow or sleet is what is coming.
+        if (idx == 26 && mPrecipChanceSnow) { return 56; }
+        return icon;
+    }
+
+    function drawField(dc, x, y, width, idx, text, lowPower) {
+        var icon = fieldIconDynamic(idx);
         var iconWidth = icon == -1 ? 0 : 18;
         var gap = iconWidth > 0 ? 5 : 0;
+        var subtitle = fieldSubtitle(idx);
+        var onRight = fieldSubtitleOnRight(idx);
+        var subGap = 4;
         // Training status text is long ("productive"); draw it with the smallest font.
         var font = idx == 46 ? mMetricFonts[7] : fitSlotFont(dc, text, width - iconWidth - gap);
         var textWidth = dc.getTextWidthInPixels(text, font);
+        var subWidth = subtitle == null ? 0 : dc.getTextWidthInPixels(subtitle, mMetricFonts[7]);
         var totalWidth = iconWidth + gap + textWidth;
+        if (subtitle != null) {
+            if (onRight) { totalWidth += subGap + subWidth; }
+            else if (subWidth > textWidth) { totalWidth = iconWidth + gap + subWidth; }
+        }
         var left = x - totalWidth / 2;
         if (icon == -2) {
             drawLocationIcon(dc, left + iconWidth / 2, y, lowPower ? C_DIM_ICON : C_ICON);
@@ -1956,6 +2402,15 @@ class MultiDataView extends WatchUi.WatchFace {
         dc.setColor(lowPower ? C_DIM : C_INK, Graphics.COLOR_TRANSPARENT);
         dc.drawText(left + iconWidth + gap, y, font, text,
             Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
+        if (subtitle != null) {
+            if (onRight) {
+                dc.drawText(left + iconWidth + gap + textWidth + subGap, y, mMetricFonts[7], subtitle,
+                    Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
+            } else {
+                dc.drawText(left + iconWidth + gap, y + 14, mMetricFonts[7], subtitle,
+                    Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
+            }
+        }
     }
 
     function fitSlotFont(dc, text, maxWidth) {
@@ -1971,23 +2426,37 @@ class MultiDataView extends WatchUi.WatchFace {
     // category) and same icon ids as VreDoWatchFace's metricIcons().
     function fieldIcon(idx) {
         var icons = [-1,
-                     0, 33, 21, 22, 34, 23, 35, 5, 4, 20, 24, 7, 25,
-                     1, 15, 36, -1, 26, 27, 28, 28,
-                     17, 18, 29, 30, 14, 14, 19, 32, 16, 31, 3, 2, 2,
-                     13, 37, 38, 38, 24, 24, -2,
-                     33, 33, 33, 33, 20, 21, 21,
-                     6];
+                     0, 33, 21, 22, 34, 23, 35, 5, 4, 20, 43, 7, 25,
+                     1, 15, 36, -1, 26, 27, 44, 45,
+                     17, 18, 29, 30, 41, 14, 19, 32, 16, 31, 50, 51, 2,
+                     13, 37, 46, 38, 42, 24, -2,
+                     52, 53, 54, 55, 49, 47, 48,
+                     39, 40, 6];
         if (idx < 0 || idx >= icons.size()) { return -1; }
         return icons[idx];
     }
 
     // Same accent palette as VreDoWatchFace's metricAccent(), keyed by icon id.
     function fieldIconColor(idx) {
+        if (idx == 26 && mPrecipChanceSnow) { return 0xCFE8FF; } // snow chance snowflake
         var icon = fieldIcon(idx);
         if (icon == 0 || icon == 4) { return 0xFFB04B; }   // steps, active calories
         if (icon == 1) { return 0xFF6E73; }               // heart rate
         if (icon == 5) { return 0xA8DDEB; }               // elevation
         if (icon == 6) { return 0x70D9A0; }               // battery
+        if (icon == 41) { return 0x6FB7E8; }              // rain chance umbrella
+        if (icon == 42) { return 0x8FB8FF; }              // UTC globe
+        if (icon == 43 || icon == 44) { return 0xF0C45A; } // stopwatch, hourglass
+        if (icon == 45) { return 0xA9A6FF; }              // sleep moon + star
+        if (icon == 46) { return 0xE3B0FF; }              // next event calendar
+        if (icon == 47) { return 0xFF9E6E; }              // weekly run
+        if (icon == 48) { return 0x9BE07A; }              // weekly bike
+        if (icon == 49) { return 0xD9C46A; }              // training status
+        if (icon == 50) { return 0xAFC4D4; }              // cloud cover
+        if (icon == 51) { return 0xFFCF5C; }              // UV index sun
+        if (icon >= 52 && icon <= 55) { return 0xFF8F7A; } // race badges
+        if (icon == 39) { return 0x9AD5F5; }              // ski distance
+        if (icon == 40) { return 0x5FD3C8; }              // swim distance
         if (icon >= 8 && icon <= 12) { return 0x6FB7E8; } // weather detail icons
         return 0xD6B641;                                  // default amber
     }
@@ -2131,11 +2600,14 @@ class MultiDataView extends WatchUi.WatchFace {
     }
 
 
-    // All 43 selectable values, in the same order as MultiDataSettingsData.
+    // All 52 selectable values, in the same order as MultiDataSettingsData.
     function buildFieldValues() {
         var precipInfo = precipForecastInfo();
+        var sportTotals = sportDistanceTotals();
         mPrecipWhen = precipInfo[:when];
         mPrecipLabel = precipInfo[:label];
+        mRainAt = nextRainTime(getWeatherSnapshot());
+        mPrecipChanceSnow = precipChanceIsSnow(getWeatherSnapshot());
         var monitor = ActivityMonitor.getInfo();
         var heartRate = latestHeartRate();
         var altitude = latestElevation();
@@ -2143,7 +2615,7 @@ class MultiDataView extends WatchUi.WatchFace {
         var activeMinutes = monitor.activeMinutesWeek;
         var weeklyMinutes = (activeMinutes == null || activeMinutes.total == null)
             ? "--m" : activeMinutes.total.format("%d") + "m";
-        var forecast = Weather.getDailyForecast();
+        var forecast = dailyForecast();
         var low = forecast != null && forecast.size() > 0 && forecast[0] != null
             ? forecast[0].lowTemperature : null;
         var high = forecast != null && forecast.size() > 0 && forecast[0] != null
@@ -2215,7 +2687,7 @@ class MultiDataView extends WatchUi.WatchFace {
             value(low, "--") + "/" + value(high, "--") + "°",
             value(feels, "--") + "°",
             value(current == null ? null : current.dewPoint, "--") + "°",
-            value(current == null ? null : current.precipitationChance, "--") + "%",
+            rainChanceText(current),
             precipInfo[:label],
             wind == null ? "--km/h" : (wind * 3.6).format("%d") + "km/h",
             value(current == null ? null : current.windBearing, "--") + "°",
@@ -2241,6 +2713,8 @@ class MultiDataView extends WatchUi.WatchFace {
             trainingStatusText(),
             weeklyRunText(),
             weeklyBikeText(),
+            sportDistanceText(sportTotals[:ski]),
+            sportDistanceText(sportTotals[:swim]),
             // Device
             (stats.battery == null ? "--" : stats.battery.format("%d")) + "%"
         ];
