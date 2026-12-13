@@ -406,32 +406,74 @@ class MultiDataView extends WatchUi.WatchFace {
         return v == null ? "--" : v.format("%d");
     }
 
-    function precipConditionLabel(c) {
-        // All Garmin rain/showers/drizzle variants map to "Rain" (same as VreDo v1.7.1).
-        if (c == Weather.CONDITION_RAIN || c == Weather.CONDITION_HEAVY_RAIN || c == Weather.CONDITION_LIGHT_RAIN ||
-            c == Weather.CONDITION_SHOWERS || c == Weather.CONDITION_LIGHT_SHOWERS || c == Weather.CONDITION_HEAVY_SHOWERS ||
+    // Every Garmin Weather condition gets a short label, so cloud, wind and airborne
+    // dust are shown too instead of collapsing into "nothing".
+    function weatherConditionLabel(c) {
+        if (c == null) { return null; }
+        // Rain and showers
+        if (c == Weather.CONDITION_RAIN || c == Weather.CONDITION_LIGHT_RAIN ||
+            c == Weather.CONDITION_HEAVY_RAIN || c == Weather.CONDITION_SHOWERS ||
+            c == Weather.CONDITION_LIGHT_SHOWERS || c == Weather.CONDITION_HEAVY_SHOWERS ||
             c == Weather.CONDITION_SCATTERED_SHOWERS || c == Weather.CONDITION_CHANCE_OF_SHOWERS ||
-            c == Weather.CONDITION_DRIZZLE || c == Weather.CONDITION_CLOUDY_CHANCE_OF_RAIN ||
-            c == Weather.CONDITION_THUNDERSTORMS || c == Weather.CONDITION_SCATTERED_THUNDERSTORMS ||
-            c == Weather.CONDITION_CHANCE_OF_THUNDERSTORMS ||
+            c == Weather.CONDITION_CLOUDY_CHANCE_OF_RAIN ||
             c == Weather.CONDITION_UNKNOWN_PRECIPITATION) { return "Rain"; }
-        if (c == Weather.CONDITION_SNOW || c == Weather.CONDITION_HEAVY_SNOW || c == Weather.CONDITION_LIGHT_SNOW ||
-            c == Weather.CONDITION_FLURRIES || c == Weather.CONDITION_CHANCE_OF_SNOW ||
-            c == Weather.CONDITION_CLOUDY_CHANCE_OF_SNOW) { return "Snow"; }
-        if (c == Weather.CONDITION_SLEET || c == Weather.CONDITION_WINTRY_MIX || c == Weather.CONDITION_RAIN_SNOW ||
-            c == Weather.CONDITION_LIGHT_RAIN_SNOW || c == Weather.CONDITION_HEAVY_RAIN_SNOW ||
-            c == Weather.CONDITION_CHANCE_OF_RAIN_SNOW || c == Weather.CONDITION_CLOUDY_CHANCE_OF_RAIN_SNOW ||
-            c == Weather.CONDITION_ICE || c == Weather.CONDITION_ICE_SNOW) { return "Sleet"; }
+        if (c == Weather.CONDITION_DRIZZLE) { return "Drizzle"; }
+        // Thunderstorms
+        if (c == Weather.CONDITION_THUNDERSTORMS || c == Weather.CONDITION_SCATTERED_THUNDERSTORMS ||
+            c == Weather.CONDITION_CHANCE_OF_THUNDERSTORMS) { return "Storm"; }
+        // Severe weather
+        if (c == Weather.CONDITION_TORNADO || c == Weather.CONDITION_HURRICANE ||
+            c == Weather.CONDITION_TROPICAL_STORM || c == Weather.CONDITION_SQUALL) { return "Severe"; }
+        // Snow
+        if (c == Weather.CONDITION_SNOW || c == Weather.CONDITION_LIGHT_SNOW ||
+            c == Weather.CONDITION_HEAVY_SNOW || c == Weather.CONDITION_FLURRIES ||
+            c == Weather.CONDITION_CHANCE_OF_SNOW || c == Weather.CONDITION_CLOUDY_CHANCE_OF_SNOW) { return "Snow"; }
+        // Mixed precipitation
+        if (c == Weather.CONDITION_SLEET || c == Weather.CONDITION_WINTRY_MIX ||
+            c == Weather.CONDITION_RAIN_SNOW || c == Weather.CONDITION_LIGHT_RAIN_SNOW ||
+            c == Weather.CONDITION_HEAVY_RAIN_SNOW || c == Weather.CONDITION_CHANCE_OF_RAIN_SNOW ||
+            c == Weather.CONDITION_CLOUDY_CHANCE_OF_RAIN_SNOW) { return "Sleet"; }
         if (c == Weather.CONDITION_HAIL) { return "Hail"; }
         if (c == Weather.CONDITION_FREEZING_RAIN) { return "FrzRain"; }
-        return null;
+        if (c == Weather.CONDITION_ICE || c == Weather.CONDITION_ICE_SNOW) { return "Ice"; }
+        // Visibility and airborne particles
+        if (c == Weather.CONDITION_FOG || c == Weather.CONDITION_MIST) { return "Fog"; }
+        if (c == Weather.CONDITION_HAZE || c == Weather.CONDITION_HAZY) { return "Haze"; }
+        if (c == Weather.CONDITION_SMOKE) { return "Smoke"; }
+        if (c == Weather.CONDITION_DUST || c == Weather.CONDITION_SAND ||
+            c == Weather.CONDITION_SANDSTORM) { return "Dust"; }
+        if (c == Weather.CONDITION_VOLCANIC_ASH) { return "Ash"; }
+        // Wind and sky
+        if (c == Weather.CONDITION_WINDY) { return "Windy"; }
+        if (c == Weather.CONDITION_CLOUDY || c == Weather.CONDITION_MOSTLY_CLOUDY ||
+            c == Weather.CONDITION_PARTLY_CLOUDY || c == Weather.CONDITION_THIN_CLOUDS) { return "Cloudy"; }
+        if (c == Weather.CONDITION_CLEAR || c == Weather.CONDITION_FAIR ||
+            c == Weather.CONDITION_MOSTLY_CLEAR || c == Weather.CONDITION_PARTLY_CLEAR) { return "Clear"; }
+        return "Unknown";
+    }
+
+    // Only the conditions that actually put water on the ground, so the precipitation
+    // forecast never announces "Clear in 5h".
+    function isPrecipLabel(label) {
+        if (label == null) { return false; }
+        return label.equals("Rain") || label.equals("Drizzle") || label.equals("Storm") ||
+               label.equals("Severe") || label.equals("Snow") || label.equals("Sleet") ||
+               label.equals("Hail") || label.equals("FrzRain") || label.equals("Ice");
+    }
+
+    function precipConditionLabel(c) {
+        var label = weatherConditionLabel(c);
+        return isPrecipLabel(label) ? label : null;
     }
 
     function precipForecastInfo() {
         // 1) What is happening right now, 2) hourly forecast for the next 48h,
         // 3) daily forecast up to 14 days ahead (e.g. "Snow in 8z").
-        var none = {:label => "None", :when => null};
         var current = getWeatherSnapshot();
+        // Nothing is coming: show what the sky is doing right now (Clear, Cloudy, Fog, ...)
+        // instead of a bare "None", so every condition the watch reports is visible.
+        var currentLabel = current == null ? null : weatherConditionLabel(current.condition);
+        var none = {:label => currentLabel == null ? "--" : currentLabel, :when => null};
         if (current != null && current.condition != null) {
             var label = precipConditionLabel(current.condition);
             if (label != null) { return {:label => label, :when => "now"}; }
@@ -478,7 +520,7 @@ class MultiDataView extends WatchUi.WatchFace {
                 return {:label => dlbl, :when => "in " + days.format("%d") + "d"};
             }
         }
-        return current != null && current.condition != null ? none : {:label => "--", :when => null};
+        return none;
     }
 
 
@@ -490,11 +532,25 @@ class MultiDataView extends WatchUi.WatchFace {
 
     function precipIconKind(label) {
         // Monkey C == is a reference compare on strings; use .equals().
-        if (label != null && label.equals("Rain")) { return 8; }
-        if (label != null && label.equals("Snow")) { return 9; }
-        if (label != null && label.equals("Sleet")) { return 10; }
-        if (label != null && label.equals("Hail")) { return 11; }
-        if (label != null && label.equals("FrzRain")) { return 12; }
+        if (label == null) { return -1; }
+        if (label.equals("Rain")) { return 8; }
+        if (label.equals("Drizzle")) { return 62; }
+        if (label.equals("Storm")) { return 56; }
+        if (label.equals("Severe")) { return 57; }
+        if (label.equals("Snow")) { return 9; }
+        if (label.equals("Sleet")) { return 10; }
+        if (label.equals("Hail")) { return 11; }
+        if (label.equals("FrzRain")) { return 12; }
+        if (label.equals("Ice")) { return 58; }
+        if (label.equals("Fog")) { return 59; }
+        if (label.equals("Haze")) { return 60; }
+        if (label.equals("Smoke")) { return 60; }
+        if (label.equals("Dust")) { return 60; }
+        if (label.equals("Ash")) { return 60; }
+        if (label.equals("Windy")) { return 19; }
+        if (label.equals("Cloudy")) { return 50; }
+        if (label.equals("Clear")) { return 51; }
+        if (label.equals("Unknown")) { return 61; }
         return -1;
     }
 
@@ -652,15 +708,13 @@ class MultiDataView extends WatchUi.WatchFace {
     }
 
     // Barometric pressure as a weather tendency symbol (level-based, no history).
-    function pressureSymbol(pressure) {
-        if (pressure == null) { return "--"; }
+    // Watch reports pascals; show the reading in hPa. A level-based "sunny/rain" guess
+    // told nothing about the actual barometer, so the slot carries the number instead.
+    function pressureText(pressure) {
+        if (pressure == null) { return "--hPa"; }
         var p = pressure;
         if (p > 2000) { p = p / 100; } // Pa -> hPa
-        if (p >= 1022) { return "sunny"; }
-        if (p >= 1012) { return "fair"; }
-        if (p >= 1002) { return "cloudy"; }
-        if (p >= 992) { return "rain"; }
-        return "storm";
+        return p.format("%d") + "hPa";
     }
 
     // Race predictions come in seconds; show them in minutes.
@@ -1424,6 +1478,13 @@ class MultiDataView extends WatchUi.WatchFace {
         else if (icon == 50) { drawCloudIcon(dc, iconX, iconY, iconColor); }
         else if (icon == 51) { drawSunRaysIcon(dc, iconX, iconY, iconColor); }
         else if (icon >= 52 && icon <= 55) { drawRaceBadgeIcon(dc, iconX, iconY, iconColor, icon); }
+        else if (icon == 56) { drawLightningIcon(dc, iconX, iconY, iconColor); }
+        else if (icon == 57) { drawCycloneIcon(dc, iconX, iconY, iconColor); }
+        else if (icon == 58) { drawIceIcon(dc, iconX, iconY, iconColor); }
+        else if (icon == 59) { drawFogIcon(dc, iconX, iconY, iconColor); }
+        else if (icon == 60) { drawHazeIcon(dc, iconX, iconY, iconColor); }
+        else if (icon == 61) { drawUnknownIcon(dc, iconX, iconY, iconColor); }
+        else if (icon == 62) { drawDrizzleIcon(dc, iconX, iconY, iconColor); }
         else if (icon == 56) { drawSnowflakeIcon(dc, iconX, iconY, iconColor); }
     }
 
@@ -1753,6 +1814,73 @@ class MultiDataView extends WatchUi.WatchFace {
         var label = kind == 52 ? "5" : (kind == 53 ? "10" : (kind == 54 ? "21" : "42"));
         dc.drawText(x, y + 1, Graphics.FONT_XTINY, label,
             Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+    }
+
+    // Lightning bolt: thunderstorms.
+    function drawLightningIcon(dc, x, y, color) {
+        dc.setColor(color, color);
+        dc.fillPolygon([[x + 5, y - 11], [x - 4, y + 1], [x + 1, y + 1], [x - 3, y + 11],
+                        [x + 6, y - 2], [x + 1, y - 2]]);
+    }
+
+    // Spiral: tornado, hurricane, tropical storm, squall.
+    function drawCycloneIcon(dc, x, y, color) {
+        dc.setColor(color, Graphics.COLOR_TRANSPARENT);
+        dc.drawArc(x, y - 2, 6, Graphics.ARC_CLOCKWISE, 200, 20);
+        dc.drawArc(x, y - 9, 4, Graphics.ARC_COUNTER_CLOCKWISE, 200, 20);
+        dc.drawLine(x - 1, y + 2, x - 1, y + 10);
+        dc.setColor(color, color);
+        dc.fillCircle(x - 1, y + 8, 1.6);
+        dc.fillCircle(x - 1, y + 4, 2.2);
+    }
+
+    // Ice cube: icy surfaces.
+    function drawIceIcon(dc, x, y, color) {
+        dc.setColor(color, Graphics.COLOR_TRANSPARENT);
+        dc.drawRoundedRectangle(x - 8, y - 8, 16, 16, 3);
+        dc.drawLine(x - 8, y - 2, x + 8, y - 2);
+        dc.drawLine(x - 2, y - 8, x - 2, y + 8);
+        dc.drawLine(x + 3, y + 1, x + 3, y + 6);
+        dc.setColor(color, color);
+        dc.fillCircle(x - 5, y + 4, 1.4);
+    }
+
+    // Three stacked streaks: fog and mist.
+    function drawFogIcon(dc, x, y, color) {
+        dc.setColor(color, Graphics.COLOR_TRANSPARENT);
+        dc.drawLine(x - 10, y - 6, x + 8, y - 6);
+        dc.drawLine(x - 8, y, x + 10, y);
+        dc.drawLine(x - 10, y + 6, x + 6, y + 6);
+    }
+
+    // Wavy bands: haze, smoke, dust, ash.
+    function drawHazeIcon(dc, x, y, color) {
+        dc.setColor(color, Graphics.COLOR_TRANSPARENT);
+        for (var row = 0; row < 3; row += 1) {
+            var yy = y - 6 + row * 6;
+            var x0 = x - 10;
+            for (var i = 0; i < 3; i += 1) {
+                dc.drawLine(x0 + i * 6.5, yy, x0 + i * 6.5 + 3, yy - 2);
+                dc.drawLine(x0 + i * 6.5 + 3, yy - 2, x0 + i * 6.5 + 6.5, yy);
+            }
+        }
+    }
+
+    // Question mark: the watch reports no usable condition.
+    function drawUnknownIcon(dc, x, y, color) {
+        dc.setColor(color, Graphics.COLOR_TRANSPARENT);
+        dc.drawArc(x, y - 4, 5, Graphics.ARC_CLOCKWISE, 160, 20);
+        dc.drawLine(x + 1, y + 1, x + 1, y + 4);
+        dc.setColor(color, color);
+        dc.fillCircle(x + 1, y + 9, 2);
+    }
+
+    // Two short strokes: drizzle, lighter than rain.
+    function drawDrizzleIcon(dc, x, y, color) {
+        dc.setColor(color, Graphics.COLOR_TRANSPARENT);
+        dc.drawLine(x - 4, y - 3, x - 5, y + 3);
+        dc.drawLine(x + 1, y - 3, x, y + 3);
+        dc.drawLine(x + 6, y - 3, x + 5, y + 3);
     }
 
     // Umbrella: reads as "chance of rain" next to the percentage, unlike the plain cloud the
@@ -2445,6 +2573,12 @@ class MultiDataView extends WatchUi.WatchFace {
         if (icon == 5) { return 0xA8DDEB; }               // elevation
         if (icon == 6) { return 0x70D9A0; }               // battery
         if (icon == 41) { return 0x6FB7E8; }              // rain chance umbrella
+        if (icon == 56 || icon == 57) { return 0xC7A2FF; } // storm, severe
+        if (icon == 58) { return 0x9FD8FF; }              // ice
+        if (icon == 59) { return 0xB9C4CC; }              // fog
+        if (icon == 60) { return 0xC8B48A; }              // haze/smoke/dust/ash
+        if (icon == 61) { return 0x8A9099; }              // unknown
+        if (icon == 62) { return 0x6FB7E8; }              // drizzle
         if (icon == 42) { return 0x8FB8FF; }              // UTC globe
         if (icon == 43 || icon == 44) { return 0xF0C45A; } // stopwatch, hourglass
         if (icon == 45) { return 0xA9A6FF; }              // sleep moon + star
@@ -2692,7 +2826,7 @@ class MultiDataView extends WatchUi.WatchFace {
             wind == null ? "--km/h" : (wind * 3.6).format("%d") + "km/h",
             value(current == null ? null : current.windBearing, "--") + "°",
             value(owmHum != null ? owmHum.toNumber() : (current == null ? null : current.relativeHumidity), "--") + "%",
-            pressureSymbol(pressure),
+            pressureText(pressure),
             value(cloud, "--") + "%",
             value(current == null ? null : current.uvIndex, "--") + " UV",
             sunEventText(),
