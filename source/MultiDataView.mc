@@ -15,7 +15,7 @@ using Toybox.WatchUi;
 using Toybox.Weather;
 
 class MultiDataView extends WatchUi.WatchFace {
-    const APP_VERSION = "v1.20";
+    const APP_VERSION = "v1.21";
 
     // How far ahead the watch looks for the next precipitation; the likelihood thresholds
     // themselves live in WeatherClass, next to the classification they belong to.
@@ -1963,14 +1963,15 @@ class MultiDataView extends WatchUi.WatchFace {
     }
 
     function drawBatteryIcon(dc, x, y, color) {
-        // 14 px wide like the space the slots reserve for an icon: a filled body this size
-        // used to hang over the percentage. The number next to it carries the exact level,
-        // so the body only shows a charge mark.
+        // 16 px wide and 13 px tall, the size of the other field icons: the body was two
+        // pixels narrower and two shorter on every side, which made it read as a speck next
+        // to the percentage. The number carries the exact level, so the body only shows a
+        // charge mark, now filling the whole inside instead of a small square.
         dc.setColor(color, Graphics.COLOR_TRANSPARENT);
-        dc.drawRectangle(x - 7, y - 5, 12, 10);
-        dc.drawRectangle(x + 5, y - 2, 2, 4);
+        dc.drawRectangle(x - 8, y - 6, 14, 13);
+        dc.drawRectangle(x + 6, y - 3, 2, 7);
         dc.setColor(color, color);
-        dc.fillRectangle(x - 5, y - 3, 6, 6);
+        dc.fillRectangle(x - 5, y - 3, 7, 7);
     }
 
     function drawIntensityIcon(dc, x, y, color) {
@@ -1980,13 +1981,16 @@ class MultiDataView extends WatchUi.WatchFace {
         dc.drawLine(x, y, x + 5, y + 3);
     }
 
-    // Body Battery: battery outline with a lightning bolt inside.
+    // Body Battery: battery outline with a lightning bolt inside. Drawn in the same 16 x 13
+    // box as the plain battery, but with the bolt filling the body, so the two read apart at
+    // icon size: a charge mark for the watch's own level, a bolt for the energy metric.
     function drawBodyBatteryIcon(dc, x, y, color) {
         dc.setColor(color, Graphics.COLOR_TRANSPARENT);
-        dc.drawRectangle(x - 7, y - 5, 12, 10);
-        dc.drawRectangle(x + 5, y - 2, 2, 4);
+        dc.drawRectangle(x - 8, y - 6, 14, 13);
+        dc.drawRectangle(x + 6, y - 3, 2, 7);
         dc.setColor(color, color);
-        dc.fillPolygon([[x - 2, y + 4], [x + 1, y - 1], [x - 1, y - 1], [x - 4, y - 4], [x - 1, y + 1], [x + 1, y + 1]]);
+        dc.fillPolygon([[x + 2, y - 6], [x - 6, y + 1], [x - 1, y + 1],
+                        [x - 3, y + 6], [x + 5, y - 1], [x, y - 1]]);
     }
 
     // SpO2: droplet (folosește drawDropIcon existent mai jos).
@@ -2425,7 +2429,7 @@ class MultiDataView extends WatchUi.WatchFace {
         var subGap = 4;
         // Tomorrow's low/high says so: a TMR in front of the pair, one font step larger
         // than the small text that follows a value.
-        var prefix = idx == 51 ? "TMR" : null;
+        var prefix = idx == 52 ? "TMR" : null;
         var prefixFont = mMetricFonts[4];
         var prefixGap = prefix == null ? 0 : 4;
         var prefixWidth = prefix == null ? 0 : dc.getTextWidthInPixels(prefix, prefixFont) + prefixGap;
@@ -2482,8 +2486,8 @@ class MultiDataView extends WatchUi.WatchFace {
                      17, 18, 29, 30, 41, 14, 19, 32, 16, 31, 50, 51, 2,
                      13, 37, 46, 38, 42, 24, -2,
                      52, 53, 54, 55, 49, 47, 48,
-                     39, 40, 63,
-                     6];
+                     39, 40, 6,
+                     63];
         if (idx < 0 || idx >= icons.size()) { return -1; }
         return icons[idx];
     }
@@ -2791,10 +2795,10 @@ class MultiDataView extends WatchUi.WatchFace {
             weeklyBikeText(),
             sportDistanceText(sportTotals[:ski]),
             sportDistanceText(sportTotals[:swim]),
-            // Tomorrow's low comes from the second daily entry.
-            tomorrowLowHighText(),
             // Device
-            (stats.battery == null ? "--" : stats.battery.format("%d")) + "%"
+            (stats.battery == null ? "--" : stats.battery.format("%d")) + "%",
+            // Tomorrow's low/high comes from the second daily entry.
+            tomorrowLowHighText()
         ];
     }
 }
