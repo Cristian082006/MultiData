@@ -77,6 +77,22 @@ module WeatherClass {
         return null;
     }
 
+    // The nearest percentage any forecast entry carries. Garmin leaves the current reading
+    // empty whenever precipitation is falling, so the numbers have to come from ahead.
+    function nearestChance(hours, days) {
+        if (hours != null) {
+            for (var i = 0; i < hours.size(); i += 1) {
+                if (hours[i] != null && hours[i][:p] != null) { return hours[i][:p]; }
+            }
+        }
+        if (days != null) {
+            for (var j = 0; j < days.size(); j += 1) {
+                if (days[j] != null && days[j][:p] != null) { return days[j][:p]; }
+            }
+        }
+        return null;
+    }
+
     // One decision for both weather slots, from plain records so it can be exercised
     // without a device:
     //   current = {:c => condition, :p => chance}
@@ -99,6 +115,10 @@ module WeatherClass {
             result[:kind] = fallingNow;
             result[:whenLabel] = fallingNow;
             result[:when] = "now";
+            // Garmin leaves the current percentage empty exactly while it is falling. Something
+            // is on the ground, so the chance of precipitation is a certainty; a reading of
+            // zero would be a contradiction and is treated the same way.
+            if (result[:chance] == null || result[:chance] <= 0) { result[:chance] = 100; }
             return result;
         }
         // 2) A condition that only announces a probability: about now, but not falling yet.
@@ -107,6 +127,9 @@ module WeatherClass {
             result[:kind] = soonNow;
             result[:whenLabel] = soonNow;
             result[:when] = "soon";
+            // The condition names a probability but Garmin may send no number with it: the
+            // nearest forecast percentage is the only figure this slot can show.
+            if (result[:chance] == null) { result[:chance] = nearestChance(hours, days); }
             return result;
         }
 
