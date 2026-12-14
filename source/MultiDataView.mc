@@ -15,7 +15,7 @@ using Toybox.WatchUi;
 using Toybox.Weather;
 
 class MultiDataView extends WatchUi.WatchFace {
-    const APP_VERSION = "v1.15";
+    const APP_VERSION = "v1.16";
 
     // How far ahead the watch looks for the next precipitation; the likelihood thresholds
     // themselves live in WeatherClass, next to the classification they belong to.
@@ -436,8 +436,17 @@ class MultiDataView extends WatchUi.WatchFace {
         // Only the precipitation forecast carries a secondary line ("in 5h", "in 2z", "acum").
         if (metricIndex == 33 && mPrecipWhen != null) { return mPrecipWhen; }
         if (metricIndex == 8) { return rainAtLabel(); }
+        if (metricIndex == 47) { return "tmr"; }
         if (metricIndex == 32) { return "vo2max"; }
         return null;
+    }
+
+    // Where a slot's secondary text goes: 0 on its own line under the value (default),
+    // 1 after the value (the rain-chance hour), -1 in front of it ("tmr").
+    function subtitlePlaceFor(metricIndex) {
+        if (metricIndex == 8) { return 1; }
+        if (metricIndex == 47) { return -1; }
+        return 0;
     }
 
     function complicationText(metricIndex, text) {
@@ -658,7 +667,7 @@ class MultiDataView extends WatchUi.WatchFace {
             var center = centers[i % 3];
             var y = row == 0 ? 257 : 304;
             var bnds = center < 181 ? [4, 181] : (center < 272 ? [181, 272] : [272, 450]);
-            drawPackedMetricWithFont(dc, center, y + 22, slotWidths[i % 3], complicationIcon(metricIndex, icons[metricIndex]), complicationText(metricIndex, values[metricIndex]), color, lowPower ? color : metricAccent(complicationIcon(metricIndex, icons[metricIndex])), uniformFont, complicationSubtitle(metricIndex), bnds);
+            drawPackedMetricWithFont(dc, center, y + 22, slotWidths[i % 3], complicationIcon(metricIndex, icons[metricIndex]), complicationText(metricIndex, values[metricIndex]), color, lowPower ? color : metricAccent(complicationIcon(metricIndex, icons[metricIndex])), uniformFont, complicationSubtitle(metricIndex), bnds, subtitlePlaceFor(metricIndex));
         }
         drawSelectedComplicationOutline(dc);
     }
@@ -722,7 +731,7 @@ class MultiDataView extends WatchUi.WatchFace {
             if (metricIndex == 32 && data.value != null) { text = data.value.toString(); }
             var bnds = centerX < 181 ? [4, 181] : (centerX < 272 ? [181, 272] : [272, 450]);
             drawPackedMetricWithFont(dc, centerX, centerY, 86, complicationIcon(metricIndex, icons[metricIndex]), text, color,
-                lowPower ? color : metricAccent(complicationIcon(metricIndex, icons[metricIndex])), uniformFont, complicationSubtitle(metricIndex), bnds);
+                lowPower ? color : metricAccent(complicationIcon(metricIndex, icons[metricIndex])), uniformFont, complicationSubtitle(metricIndex), bnds, subtitlePlaceFor(metricIndex));
             return;
         }
         var value = data.value;
@@ -870,7 +879,7 @@ class MultiDataView extends WatchUi.WatchFace {
             var mi = selected - 1;
             if (mi < 0 || mi >= values.size()) { continue; }
             var tb = px < 227 ? [4, 227] : [227, 450];
-            drawPackedWeatherDetail(dc, px, py, 126, complicationIcon(mi, icons[mi]), complicationText(mi, values[mi]), color, lowPower ? color : metricAccent(complicationIcon(mi, icons[mi])), uniformFont, complicationSubtitle(mi), tb);
+            drawPackedWeatherDetail(dc, px, py, 126, complicationIcon(mi, icons[mi]), complicationText(mi, values[mi]), color, lowPower ? color : metricAccent(complicationIcon(mi, icons[mi])), uniformFont, complicationSubtitle(mi), tb, subtitlePlaceFor(mi));
         }
     }
 
@@ -900,26 +909,39 @@ class MultiDataView extends WatchUi.WatchFace {
         dc.drawText(cx, cy, font, valueText, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
     }
 
-    function drawPackedWeatherDetail(dc, center, y, slotWidth, kind, text, color, iconColor, uniformFont, subtitle, bounds) {
+    function drawPackedWeatherDetail(dc, center, y, slotWidth, kind, text, color, iconColor, uniformFont, subtitle, bounds, subtitlePlace) {
         var iconWidth = kind >= 0 ? 14 : 0;
         var gap = iconWidth > 0 ? 1 : 0;
+        var smallGap = subtitle != null && subtitlePlace != 0 ? 3 : 0;
+        var smallWidth = smallGap > 0 ? dc.getTextWidthInPixels(subtitle, mMetricFonts[7]) + smallGap : 0;
+        var beforeWidth = subtitlePlace < 0 ? smallWidth : 0;
+        var afterWidth = subtitlePlace > 0 ? smallWidth : 0;
         var selectedFont = uniformFont;
         var textWidth = dc.getTextWidthInPixels(text, selectedFont);
-        var groupWidth = iconWidth + gap + textWidth;
+        var groupWidth = iconWidth + gap + beforeWidth + textWidth + afterWidth;
         var groupLeft = clampGroupLeft(center, groupWidth, bounds);
         if (kind >= 0) { drawMetricIcon(dc, kind, groupLeft + iconWidth / 2, y, iconColor); }
+        var valueLeft = groupLeft + iconWidth + gap + beforeWidth;
         dc.setColor(color, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(groupLeft + iconWidth + gap, y, selectedFont, text, Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
+        dc.drawText(valueLeft, y, selectedFont, text, Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
         if (subtitle != null) {
             dc.setColor(color, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(groupLeft + iconWidth + gap, y + 16, mMetricFonts[7], subtitle, Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
+            var subtitleX = valueLeft;
+            var subtitleY = y + 16;
+            if (subtitlePlace > 0) {
+                subtitleX = valueLeft + textWidth + smallGap;
+                subtitleY = y;
+            } else if (subtitlePlace < 0) {
+                subtitleY = y;
+            }
+            dc.drawText(subtitleX, subtitleY, mMetricFonts[7], subtitle, Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
         }
     }
 
     function drawNextSunEvent(dc, weather, lowPower, color) {
         var solar = nextSunEvent(weather);
         var iconColor = lowPower ? color : 0xD6B641;
-        drawPackedMetricWithFont(dc, 227, 92, 256, solar[:sunrise] ? 2 : 3, solar[:time], color, iconColor, mValueFont, null, null);
+        drawPackedMetricWithFont(dc, 227, 92, 256, solar[:sunrise] ? 2 : 3, solar[:time], color, iconColor, mValueFont, null, null, 0);
     }
 
     function drawWeatherCenter(dc, cx, cy, weather, lowPower, textColor, accent) {
@@ -1281,21 +1303,36 @@ class MultiDataView extends WatchUi.WatchFace {
     }
 
 
-    function drawPackedMetricWithFont(dc, center, y, slotWidth, icon, text, color, accent, preferredFont, subtitle, bounds) {
+    function drawPackedMetricWithFont(dc, center, y, slotWidth, icon, text, color, accent, preferredFont, subtitle, bounds, subtitlePlace) {
         // Measure each changing value and fit it after the icon inside its own column.
         var iconWidth = icon >= 0 ? 14 : 0;
         var gap = iconWidth > 0 ? 1 : 0;
+        var smallGap = subtitle != null && subtitlePlace != 0 ? 3 : 0;
+        var smallWidth = smallGap > 0 ? dc.getTextWidthInPixels(subtitle, mMetricFonts[7]) + smallGap : 0;
+        var beforeWidth = subtitlePlace < 0 ? smallWidth : 0;
+        var afterWidth = subtitlePlace > 0 ? smallWidth : 0;
         var selectedFont = preferredFont;
         var textWidth = dc.getTextWidthInPixels(text, selectedFont);
-        var groupWidth = iconWidth + gap + textWidth;
+        var groupWidth = iconWidth + gap + beforeWidth + textWidth + afterWidth;
         var groupLeft = clampGroupLeft(center, groupWidth, bounds);
         var iconColor = accent == null ? color : accent;
         if (icon >= 0) { drawMetricIcon(dc, icon, groupLeft + iconWidth / 2, y, iconColor); }
+        var valueLeft = groupLeft + iconWidth + gap + beforeWidth;
         dc.setColor(color, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(groupLeft + iconWidth + gap, y, selectedFont, text, Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
+        dc.drawText(valueLeft, y, selectedFont, text, Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
         if (subtitle != null) {
             dc.setColor(color, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(groupLeft + iconWidth + gap, y + 16, mMetricFonts[7], subtitle, Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
+            // Small text on the value's own line, in front of it ("tmr") or after it (the
+            // rain-chance hour); every other subtitle keeps its own line under the value.
+            var subtitleX = valueLeft;
+            var subtitleY = y + 16;
+            if (subtitlePlace > 0) {
+                subtitleX = valueLeft + textWidth + smallGap;
+                subtitleY = y;
+            } else if (subtitlePlace < 0) {
+                subtitleY = y;
+            }
+            dc.drawText(subtitleX, subtitleY, mMetricFonts[7], subtitle, Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
         }
     }
 
