@@ -15,7 +15,7 @@ using Toybox.WatchUi;
 using Toybox.Weather;
 
 class MultiDataView extends WatchUi.WatchFace {
-    const APP_VERSION = "v1.17";
+    const APP_VERSION = "v1.18";
 
     // How far ahead the watch looks for the next precipitation; the likelihood thresholds
     // themselves live in WeatherClass, next to the classification they belong to.
@@ -436,7 +436,7 @@ class MultiDataView extends WatchUi.WatchFace {
         // Only the precipitation forecast carries a secondary line ("in 5h", "in 2z", "acum").
         if (metricIndex == 33 && mPrecipWhen != null) { return mPrecipWhen; }
         if (metricIndex == 8) { return rainAtLabel(); }
-        if (metricIndex == 47) { return "tmr"; }
+        if (metricIndex == 47) { return "TMR"; }
         if (metricIndex == 32) { return "vo2max"; }
         return null;
     }
@@ -447,6 +447,12 @@ class MultiDataView extends WatchUi.WatchFace {
         if (metricIndex == 8) { return 1; }
         if (metricIndex == 47) { return -1; }
         return 0;
+    }
+
+    // The text in front of a value ("TMR") is a step larger than the small text after it,
+    // so it reads as part of the value instead of as a footnote.
+    function subtitleFontFor(place) {
+        return place < 0 ? mMetricFonts[4] : mMetricFonts[7];
     }
 
     function complicationText(metricIndex, text) {
@@ -911,9 +917,10 @@ class MultiDataView extends WatchUi.WatchFace {
 
     function drawPackedWeatherDetail(dc, center, y, slotWidth, kind, text, color, iconColor, uniformFont, subtitle, bounds, subtitlePlace) {
         var iconWidth = kind >= 0 ? 14 : 0;
-        var gap = iconWidth > 0 ? 1 : 0;
+        var gap = iconWidth > 0 ? 2 : 0;
         var smallGap = subtitle != null && subtitlePlace != 0 ? 3 : 0;
-        var smallWidth = smallGap > 0 ? dc.getTextWidthInPixels(subtitle, mMetricFonts[7]) + smallGap : 0;
+        var smallFont = subtitleFontFor(subtitlePlace);
+        var smallWidth = smallGap > 0 ? dc.getTextWidthInPixels(subtitle, smallFont) + smallGap : 0;
         var beforeWidth = subtitlePlace < 0 ? smallWidth : 0;
         var afterWidth = subtitlePlace > 0 ? smallWidth : 0;
         var selectedFont = uniformFont;
@@ -932,9 +939,11 @@ class MultiDataView extends WatchUi.WatchFace {
                 subtitleX = valueLeft + textWidth + smallGap;
                 subtitleY = y;
             } else if (subtitlePlace < 0) {
+                // The room was reserved before the value: draw it there, not over the digits.
+                subtitleX = groupLeft + iconWidth + gap;
                 subtitleY = y;
             }
-            dc.drawText(subtitleX, subtitleY, mMetricFonts[7], subtitle, Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
+            dc.drawText(subtitleX, subtitleY, smallFont, subtitle, Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
         }
     }
 
@@ -1306,9 +1315,10 @@ class MultiDataView extends WatchUi.WatchFace {
     function drawPackedMetricWithFont(dc, center, y, slotWidth, icon, text, color, accent, preferredFont, subtitle, bounds, subtitlePlace) {
         // Measure each changing value and fit it after the icon inside its own column.
         var iconWidth = icon >= 0 ? 14 : 0;
-        var gap = iconWidth > 0 ? 1 : 0;
+        var gap = iconWidth > 0 ? 2 : 0;
         var smallGap = subtitle != null && subtitlePlace != 0 ? 3 : 0;
-        var smallWidth = smallGap > 0 ? dc.getTextWidthInPixels(subtitle, mMetricFonts[7]) + smallGap : 0;
+        var smallFont = subtitleFontFor(subtitlePlace);
+        var smallWidth = smallGap > 0 ? dc.getTextWidthInPixels(subtitle, smallFont) + smallGap : 0;
         var beforeWidth = subtitlePlace < 0 ? smallWidth : 0;
         var afterWidth = subtitlePlace > 0 ? smallWidth : 0;
         var selectedFont = preferredFont;
@@ -1330,9 +1340,11 @@ class MultiDataView extends WatchUi.WatchFace {
                 subtitleX = valueLeft + textWidth + smallGap;
                 subtitleY = y;
             } else if (subtitlePlace < 0) {
+                // The room was reserved before the value: draw it there, not over the digits.
+                subtitleX = groupLeft + iconWidth + gap;
                 subtitleY = y;
             }
-            dc.drawText(subtitleX, subtitleY, mMetricFonts[7], subtitle, Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
+            dc.drawText(subtitleX, subtitleY, smallFont, subtitle, Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
         }
     }
 
@@ -1998,11 +2010,14 @@ class MultiDataView extends WatchUi.WatchFace {
     }
 
     function drawBatteryIcon(dc, x, y, color) {
+        // 14 px wide like the space the slots reserve for an icon: a filled body this size
+        // used to hang over the percentage. The number next to it carries the exact level,
+        // so the body only shows a charge mark.
         dc.setColor(color, Graphics.COLOR_TRANSPARENT);
-        dc.drawRectangle(x - 12, y - 8, 21, 16);
-        dc.drawRectangle(x + 9, y - 4, 4, 8);
+        dc.drawRectangle(x - 7, y - 5, 12, 10);
+        dc.drawRectangle(x + 5, y - 2, 2, 4);
         dc.setColor(color, color);
-        dc.fillRectangle(x - 9, y - 4, 14, 8);
+        dc.fillRectangle(x - 5, y - 3, 6, 6);
     }
 
     function drawIntensityIcon(dc, x, y, color) {
@@ -2015,10 +2030,10 @@ class MultiDataView extends WatchUi.WatchFace {
     // Body Battery: battery outline with a lightning bolt inside.
     function drawBodyBatteryIcon(dc, x, y, color) {
         dc.setColor(color, Graphics.COLOR_TRANSPARENT);
-        dc.drawRectangle(x - 12, y - 8, 21, 16);
-        dc.drawRectangle(x + 9, y - 4, 4, 8);
+        dc.drawRectangle(x - 7, y - 5, 12, 10);
+        dc.drawRectangle(x + 5, y - 2, 2, 4);
         dc.setColor(color, color);
-        dc.fillPolygon([[x - 3, y + 6], [x + 1, y - 1], [x - 2, y - 1], [x - 6, y - 6], [x - 2, y + 2], [x + 1, y + 2]]);
+        dc.fillPolygon([[x - 2, y + 4], [x + 1, y - 1], [x - 1, y - 1], [x - 4, y - 4], [x - 1, y + 1], [x + 1, y + 1]]);
     }
 
     // SpO2: droplet (folosește drawDropIcon existent mai jos).
