@@ -15,7 +15,7 @@ using Toybox.WatchUi;
 using Toybox.Weather;
 
 class MultiDataView extends WatchUi.WatchFace {
-    const APP_VERSION = "v1.18";
+    const APP_VERSION = "v1.19";
 
     // How far ahead the watch looks for the next precipitation; the likelihood thresholds
     // themselves live in WeatherClass, next to the classification they belong to.
@@ -2470,11 +2470,17 @@ class MultiDataView extends WatchUi.WatchFace {
         var subtitle = fieldSubtitle(idx);
         var onRight = fieldSubtitleOnRight(idx);
         var subGap = 4;
+        // Tomorrow's low/high says so: a TMR in front of the pair, one font step larger
+        // than the small text that follows a value.
+        var prefix = idx == 51 ? "TMR" : null;
+        var prefixFont = mMetricFonts[4];
+        var prefixGap = prefix == null ? 0 : 4;
+        var prefixWidth = prefix == null ? 0 : dc.getTextWidthInPixels(prefix, prefixFont) + prefixGap;
         // Training status text is long ("productive"); draw it with the smallest font.
-        var font = idx == 46 ? mMetricFonts[7] : fitSlotFont(dc, text, width - iconWidth - gap);
+        var font = idx == 46 ? mMetricFonts[7] : fitSlotFont(dc, text, width - iconWidth - gap - prefixWidth);
         var textWidth = dc.getTextWidthInPixels(text, font);
         var subWidth = subtitle == null ? 0 : dc.getTextWidthInPixels(subtitle, mMetricFonts[7]);
-        var totalWidth = iconWidth + gap + textWidth;
+        var totalWidth = iconWidth + gap + prefixWidth + textWidth;
         if (subtitle != null) {
             if (onRight) { totalWidth += subGap + subWidth; }
             else if (subWidth > textWidth) { totalWidth = iconWidth + gap + subWidth; }
@@ -2486,8 +2492,13 @@ class MultiDataView extends WatchUi.WatchFace {
             drawMetricIcon(dc, icon, left + iconWidth / 2, y,
                 lowPower ? C_DIM_ICON : fieldIconColor(idx));
         }
+        if (prefix != null) {
+            dc.setColor(lowPower ? C_DIM : C_INK, Graphics.COLOR_TRANSPARENT);
+            dc.drawText(left + iconWidth + gap, y, prefixFont, prefix,
+                Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
+        }
         dc.setColor(lowPower ? C_DIM : C_INK, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(left + iconWidth + gap, y, font, text,
+        dc.drawText(left + iconWidth + gap + prefixWidth, y, font, text,
             Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
         if (subtitle != null) {
             if (onRight) {
@@ -2518,8 +2529,8 @@ class MultiDataView extends WatchUi.WatchFace {
                      17, 18, 29, 30, 41, 14, 19, 32, 16, 31, 50, 51, 2,
                      13, 37, 46, 38, 42, 24, -2,
                      52, 53, 54, 55, 49, 47, 48,
-                     39, 40, 6,
-                     63];
+                     39, 40, 63,
+                     6];
         if (idx < 0 || idx >= icons.size()) { return -1; }
         return icons[idx];
     }
