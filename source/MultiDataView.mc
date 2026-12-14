@@ -15,7 +15,7 @@ using Toybox.WatchUi;
 using Toybox.Weather;
 
 class MultiDataView extends WatchUi.WatchFace {
-    const APP_VERSION = "v1.19";
+    const APP_VERSION = "v1.20";
 
     // How far ahead the watch looks for the next precipitation; the likelihood thresholds
     // themselves live in WeatherClass, next to the classification they belong to.
@@ -83,9 +83,6 @@ class MultiDataView extends WatchUi.WatchFace {
     var mRainLabel = null;
     // The single weather decision both weather slots render.
     var mWeatherDecision = null;
-    // Whether the rain-chance percentage is about snow/sleet, so that slot can swap its
-    // umbrella for a snowflake.
-    var mPrecipChanceSnow = false;
 
     function initialize(editMode) {
         WatchFace.initialize();
@@ -362,42 +359,6 @@ class MultiDataView extends WatchUi.WatchFace {
         return WeatherClass.label(c);
     }
 
-    function isPrecipLabel(label) {
-        return WeatherClass.isPrecipLabel(label);
-    }
-
-    function precipConditionLabel(c) {
-        var l = WeatherClass.label(c);
-        return WeatherClass.isPrecipLabel(l) ? l : null;
-    }
-
-    // Whether the announced chance is about snow or sleet, so the slot can show a snowflake
-    // when Garmin sends a percentage without a condition.
-    function precipChanceIsSnow(current) {
-        var nowLabel = current == null ? null : precipConditionLabel(current.condition);
-        if (nowLabel != null) { return nowLabel.equals("Snow") || nowLabel.equals("Sleet"); }
-        var hours = hourlyForecast();
-        if (hours != null) {
-            for (var i = 0; i < hours.size(); i += 1) {
-                var hour = hours[i];
-                if (hour == null) { continue; }
-                if (hour.condition == null && hour.precipitationChance == null) { continue; }
-                var hourLabelText = precipConditionLabel(hour.condition);
-                return hourLabelText != null && (hourLabelText.equals("Snow") || hourLabelText.equals("Sleet"));
-            }
-        }
-        var days = dailyForecast();
-        if (days != null) {
-            for (var d = 0; d < days.size(); d += 1) {
-                if (days[d] == null) { continue; }
-                if (days[d].condition == null && days[d].precipitationChance == null) { continue; }
-                var dayLabelText = precipConditionLabel(days[d].condition);
-                return dayLabelText != null && (dayLabelText.equals("Snow") || dayLabelText.equals("Sleet"));
-            }
-        }
-        return false;
-    }
-
     function precipForecastInfo() {
         var decision = mWeatherDecision == null ? weatherDecision() : mWeatherDecision;
         var whenLabel = decision[:whenLabel];
@@ -413,17 +374,24 @@ class MultiDataView extends WatchUi.WatchFace {
         return WeatherClass.iconFor(label);
     }
 
+    // Icon of the rain-chance slot. Both weather slots read the same decision, so the
+    // percentage and the precipitation forecast can never show different kinds, and a snow
+    // or ice chance never sits behind an umbrella or a storm bolt.
+    function chanceIcon(fallbackIcon) {
+        if (mRainLabel != null) {
+            var rainKind = precipIconKind(mRainLabel);
+            if (rainKind >= 0) { return rainKind; }
+        }
+        if (mPrecipLabel != null && WeatherClass.isPrecipLabel(mPrecipLabel)) {
+            var forecastKind = precipIconKind(mPrecipLabel);
+            if (forecastKind >= 0) { return forecastKind; }
+        }
+        return fallbackIcon;
+    }
+
     function complicationIcon(metricIndex, icon) {
         if (metricIndex == 32) { return -1; } // VO2max: value + small label, no icon
-        if (metricIndex == 8) {
-            // The chance icon follows the kind of precipitation being announced, so a snow
-            // or ice chance never sits behind an umbrella.
-            if (mRainLabel != null) {
-                var rainKind = precipIconKind(mRainLabel);
-                if (rainKind >= 0) { return rainKind; }
-            }
-            if (mPrecipChanceSnow) { return 56; }
-        }
+        if (metricIndex == 8) { return chanceIcon(icon); }
         if (metricIndex == 33 && mPrecipLabel != null) {
             var k = precipIconKind(mPrecipLabel);
             if (k >= 0) { return k; }
@@ -511,7 +479,6 @@ class MultiDataView extends WatchUi.WatchFace {
         mPrecipLabel = precipInfo[:label];
         mRainAt = mWeatherDecision[:hour] == null ? "--:--" : mWeatherDecision[:hour];
         mRainLabel = mWeatherDecision[:kind];
-        mPrecipChanceSnow = precipChanceIsSnow(getWeatherSnapshot());
         var monitor = ActivityMonitor.getInfo();
         var heartRate = latestHeartRate();
         var altitude = latestElevation();
@@ -847,6 +814,7 @@ class MultiDataView extends WatchUi.WatchFace {
         if (icon == 1) { return 0xFF6E73; }
         if (icon == 5) { return 0xA8DDEB; }
         if (icon == 6) { return 0x70D9A0; }
+        if (icon == 9) { return 0xCFE8FF; } // snow
         if (icon >= 8 && icon <= 12) { return 0x6FB7E8; }
         if (icon == 56) { return 0xCFE8FF; }
         return 0xD6B641;
@@ -1406,7 +1374,6 @@ class MultiDataView extends WatchUi.WatchFace {
         else if (icon == 61) { drawUnknownIcon(dc, iconX, iconY, iconColor); }
         else if (icon == 62) { drawDrizzleIcon(dc, iconX, iconY, iconColor); }
         else if (icon == 63) { drawTomorrowLowIcon(dc, iconX, iconY, iconColor); }
-        else if (icon == 56) { drawSnowflakeIcon(dc, iconX, iconY, iconColor); }
     }
 
     function drawThermoIcon(dc, x, y, color) {
@@ -1683,20 +1650,6 @@ class MultiDataView extends WatchUi.WatchFace {
         dc.drawLine(x - 2, y + 1, x + 8, y - 9);
         dc.drawLine(x + 8, y - 9, x + 3, y - 9);
         dc.drawLine(x + 8, y - 9, x + 8, y - 4);
-    }
-
-    // Three crossing arms with a tick on each: chance of snow, the counterpart of the umbrella
-    // used for rain.
-    function drawSnowflakeIcon(dc, x, y, color) {
-        dc.setColor(color, Graphics.COLOR_TRANSPARENT);
-        drawThickLine(dc, x, y - 10, x, y + 10, 1);
-        drawThickLine(dc, x - 9, y - 5, x + 9, y + 5, 1);
-        drawThickLine(dc, x + 9, y - 5, x - 9, y + 5, 1);
-        dc.setColor(color, Graphics.COLOR_TRANSPARENT);
-        dc.drawLine(x - 2, y - 8, x, y - 6);
-        dc.drawLine(x + 2, y - 8, x, y - 6);
-        dc.drawLine(x - 2, y + 8, x, y + 6);
-        dc.drawLine(x + 2, y + 8, x, y + 6);
     }
 
     // Cloud cover: partly cloudy. A solid sun above right and a solid cloud below left, which
@@ -2457,9 +2410,9 @@ class MultiDataView extends WatchUi.WatchFace {
             var k = precipIconKind(mPrecipLabel);
             return k >= 0 ? k : 14;
         }
-        // Rain chance shows the kind of precipitation the percentage is about: umbrella for
-        // rain, snowflake once snow or sleet is what is coming.
-        if (idx == 26 && mPrecipChanceSnow) { return 56; }
+        // Rain chance shows the kind of precipitation the percentage is about, taken from the
+        // same decision as the precipitation forecast.
+        if (idx == 26) { return chanceIcon(icon); }
         return icon;
     }
 
@@ -2537,13 +2490,13 @@ class MultiDataView extends WatchUi.WatchFace {
 
     // Same accent palette as VreDoWatchFace's metricAccent(), keyed by icon id.
     function fieldIconColor(idx) {
-        if (idx == 26 && mPrecipChanceSnow) { return 0xCFE8FF; } // snow chance snowflake
-        var icon = fieldIcon(idx);
+        var icon = fieldIconDynamic(idx);
         if (icon == 0 || icon == 4) { return 0xFFB04B; }   // steps, active calories
         if (icon == 1) { return 0xFF6E73; }               // heart rate
         if (icon == 5) { return 0xA8DDEB; }               // elevation
         if (icon == 6) { return 0x70D9A0; }               // battery
         if (icon == 41) { return 0x6FB7E8; }              // rain chance umbrella
+        if (icon == 9) { return 0xCFE8FF; }               // snow
         if (icon == 56 || icon == 57) { return 0xC7A2FF; } // storm, severe
         if (icon == 58) { return 0x9FD8FF; }              // ice
         if (icon == 59) { return 0xB9C4CC; }              // fog
@@ -2731,7 +2684,6 @@ class MultiDataView extends WatchUi.WatchFace {
         mPrecipLabel = precipInfo[:label];
         mRainAt = mWeatherDecision[:hour] == null ? "--:--" : mWeatherDecision[:hour];
         mRainLabel = mWeatherDecision[:kind];
-        mPrecipChanceSnow = precipChanceIsSnow(getWeatherSnapshot());
         var monitor = ActivityMonitor.getInfo();
         var heartRate = latestHeartRate();
         var altitude = latestElevation();
