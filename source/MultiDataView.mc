@@ -17,6 +17,10 @@ using Toybox.Weather;
 class MultiDataView extends WatchUi.WatchFace {
     const APP_VERSION = "v1.15";
 
+    // How far ahead the watch looks for the next precipitation; the likelihood thresholds
+    // themselves live in WeatherClass, next to the classification they belong to.
+    const PRECIP_WINDOW_HOURS = 12;
+
     // Data Wall palette sampled from the reference screenshot.
     const C_BG = 0x000000;
     const C_INK = 0xACA5AC;
@@ -73,6 +77,12 @@ class MultiDataView extends WatchUi.WatchFace {
     var mPrecipWhen = null;
     var mPrecipLabel = null;
     var mRainAt = null;
+    // Percentage and hour of the same forecast entry, so the small hour under the rain
+    // chance always belongs to the percentage next to it.
+    // Kind of precipitation the rain-chance slot is talking about, so its icon can follow it.
+    var mRainLabel = null;
+    // The single weather decision both weather slots render.
+    var mWeatherDecision = null;
     // Whether the rain-chance percentage is about snow/sleet, so that slot can swap its
     // umbrella for a snowflake.
     var mPrecipChanceSnow = false;
@@ -276,75 +286,15 @@ class MultiDataView extends WatchUi.WatchFace {
         return (meters / 1000.0).format("%.1f") + "km";
     }
 
-    // Current conditions often ship without a precipitation chance on real devices, so keep
-    // looking: the next hourly entry that has one, then any hourly entry (a forecast whose
-    // timestamps are all in the past still carries a usable chance), then the daily values.
-    function rainChanceNow(current) {
-        var chance = current == null ? null : current.precipitationChance;
-        if (chance != null) { return chance; }
-        var now = Time.now();
-        var hours = hourlyForecast();
-        if (hours != null) {
-            for (var pass = 0; pass < 2; pass += 1) {
-                for (var i = 0; i < hours.size(); i += 1) {
-                    var hour = hours[i];
-                    if (hour == null || hour.precipitationChance == null) { continue; }
-                    if (pass == 0 && hour.forecastTime != null && !hour.forecastTime.greaterThan(now)) { continue; }
-                    return hour.precipitationChance;
-                }
-            }
-        }
-        var days = dailyForecast();
-        if (days != null) {
-            for (var d = 0; d < days.size(); d += 1) {
-                if (days[d] != null && days[d].precipitationChance != null) { return days[d].precipitationChance; }
-            }
-        }
-        return null;
-    }
-
-    // Garmin's precipitationChance counts every kind of precipitation, snow included, so the
-    // slot shows snow chances as well; only the icon has to follow the kind, otherwise a snow
-    // forecast sits behind a rain umbrella.
-    function isSnowLabel(label) {
-        return label != null && (label.equals("Snow") || label.equals("Sleet"));
-    }
-
-    function precipChanceIsSnow(current) {
-        var now = current == null ? null : current.condition;
-        var label = now == null ? null : precipConditionLabel(now);
-        if (label != null) { return isSnowLabel(label); }
-        // No precipitation happening right now: the percentage comes from the forecast, so
-        // follow the condition of the entry that carries it.
-        var hours = hourlyForecast();
-        if (hours != null) {
-            for (var i = 0; i < hours.size(); i += 1) {
-                var hour = hours[i];
-                if (hour == null) { continue; }
-                if (hour.condition == null && hour.precipitationChance == null) { continue; }
-                return isSnowLabel(hour.condition == null ? null : precipConditionLabel(hour.condition));
-            }
-        }
-        var days = dailyForecast();
-        if (days != null) {
-            for (var d = 0; d < days.size(); d += 1) {
-                if (days[d] == null) { continue; }
-                if (days[d].condition == null && days[d].precipitationChance == null) { continue; }
-                return isSnowLabel(days[d].condition == null ? null : precipConditionLabel(days[d].condition));
-            }
-        }
-        return false;
-    }
-
     // Rain chance for the slot. When Garmin sends no percentage at all but does send the
-    // conditions, show what the sky is doing instead of a bare "--".
+    // conditions, show what the sky is doing instead of a bare "--%".
     function rainChanceText(current) {
-        var chance = rainChanceNow(current);
+        var decision = mWeatherDecision;
+        var chance = decision == null ? null : decision[:chance];
         if (chance != null) { return chance.format("%d") + "%"; }
         if (current == null) { return "--%"; }
-        var label = current.condition == null ? null : precipConditionLabel(current.condition);
-        if (label != null) { return label; }
-        return "Dry";
+        var label = current.condition == null ? null : WeatherClass.label(current.condition);
+        return label == null ? "Dry" : label;
     }
 
     function weatherUpdateText() {
@@ -406,157 +356,74 @@ class MultiDataView extends WatchUi.WatchFace {
         return v == null ? "--" : v.format("%d");
     }
 
-    // Every Garmin Weather condition gets a short label, so cloud, wind and airborne
-    // dust are shown too instead of collapsing into "nothing".
+    // Every Garmin Weather condition gets a short label; the meaning itself lives in
+    // WeatherClass, which all the weather slots share.
     function weatherConditionLabel(c) {
-        if (c == null) { return null; }
-        // Rain and showers
-        if (c == Weather.CONDITION_RAIN || c == Weather.CONDITION_LIGHT_RAIN ||
-            c == Weather.CONDITION_HEAVY_RAIN || c == Weather.CONDITION_SHOWERS ||
-            c == Weather.CONDITION_LIGHT_SHOWERS || c == Weather.CONDITION_HEAVY_SHOWERS ||
-            c == Weather.CONDITION_SCATTERED_SHOWERS || c == Weather.CONDITION_CHANCE_OF_SHOWERS ||
-            c == Weather.CONDITION_CLOUDY_CHANCE_OF_RAIN ||
-            c == Weather.CONDITION_UNKNOWN_PRECIPITATION) { return "Rain"; }
-        if (c == Weather.CONDITION_DRIZZLE) { return "Drizzle"; }
-        // Thunderstorms
-        if (c == Weather.CONDITION_THUNDERSTORMS || c == Weather.CONDITION_SCATTERED_THUNDERSTORMS ||
-            c == Weather.CONDITION_CHANCE_OF_THUNDERSTORMS) { return "Storm"; }
-        // Severe weather
-        if (c == Weather.CONDITION_TORNADO || c == Weather.CONDITION_HURRICANE ||
-            c == Weather.CONDITION_TROPICAL_STORM || c == Weather.CONDITION_SQUALL) { return "Severe"; }
-        // Snow
-        if (c == Weather.CONDITION_SNOW || c == Weather.CONDITION_LIGHT_SNOW ||
-            c == Weather.CONDITION_HEAVY_SNOW || c == Weather.CONDITION_FLURRIES ||
-            c == Weather.CONDITION_CHANCE_OF_SNOW || c == Weather.CONDITION_CLOUDY_CHANCE_OF_SNOW) { return "Snow"; }
-        // Mixed precipitation
-        if (c == Weather.CONDITION_SLEET || c == Weather.CONDITION_WINTRY_MIX ||
-            c == Weather.CONDITION_RAIN_SNOW || c == Weather.CONDITION_LIGHT_RAIN_SNOW ||
-            c == Weather.CONDITION_HEAVY_RAIN_SNOW || c == Weather.CONDITION_CHANCE_OF_RAIN_SNOW ||
-            c == Weather.CONDITION_CLOUDY_CHANCE_OF_RAIN_SNOW) { return "Sleet"; }
-        if (c == Weather.CONDITION_HAIL) { return "Hail"; }
-        if (c == Weather.CONDITION_FREEZING_RAIN) { return "FrzRain"; }
-        if (c == Weather.CONDITION_ICE || c == Weather.CONDITION_ICE_SNOW) { return "Ice"; }
-        // Visibility and airborne particles
-        if (c == Weather.CONDITION_FOG || c == Weather.CONDITION_MIST) { return "Fog"; }
-        if (c == Weather.CONDITION_HAZE || c == Weather.CONDITION_HAZY) { return "Haze"; }
-        if (c == Weather.CONDITION_SMOKE) { return "Smoke"; }
-        if (c == Weather.CONDITION_DUST || c == Weather.CONDITION_SAND ||
-            c == Weather.CONDITION_SANDSTORM) { return "Dust"; }
-        if (c == Weather.CONDITION_VOLCANIC_ASH) { return "Ash"; }
-        // Wind and sky
-        if (c == Weather.CONDITION_WINDY) { return "Windy"; }
-        if (c == Weather.CONDITION_CLOUDY || c == Weather.CONDITION_MOSTLY_CLOUDY ||
-            c == Weather.CONDITION_PARTLY_CLOUDY || c == Weather.CONDITION_THIN_CLOUDS) { return "Cloudy"; }
-        if (c == Weather.CONDITION_CLEAR || c == Weather.CONDITION_FAIR ||
-            c == Weather.CONDITION_MOSTLY_CLEAR || c == Weather.CONDITION_PARTLY_CLEAR) { return "Clear"; }
-        return "Unknown";
+        return WeatherClass.label(c);
     }
 
-    // Only the conditions that actually put water on the ground, so the precipitation
-    // forecast never announces "Clear in 5h".
     function isPrecipLabel(label) {
-        if (label == null) { return false; }
-        return label.equals("Rain") || label.equals("Drizzle") || label.equals("Storm") ||
-               label.equals("Severe") || label.equals("Snow") || label.equals("Sleet") ||
-               label.equals("Hail") || label.equals("FrzRain") || label.equals("Ice");
+        return WeatherClass.isPrecipLabel(label);
     }
 
     function precipConditionLabel(c) {
-        var label = weatherConditionLabel(c);
-        return isPrecipLabel(label) ? label : null;
+        var l = WeatherClass.label(c);
+        return WeatherClass.isPrecipLabel(l) ? l : null;
+    }
+
+    // Whether the announced chance is about snow or sleet, so the slot can show a snowflake
+    // when Garmin sends a percentage without a condition.
+    function precipChanceIsSnow(current) {
+        var nowLabel = current == null ? null : precipConditionLabel(current.condition);
+        if (nowLabel != null) { return nowLabel.equals("Snow") || nowLabel.equals("Sleet"); }
+        var hours = hourlyForecast();
+        if (hours != null) {
+            for (var i = 0; i < hours.size(); i += 1) {
+                var hour = hours[i];
+                if (hour == null) { continue; }
+                if (hour.condition == null && hour.precipitationChance == null) { continue; }
+                var hourLabelText = precipConditionLabel(hour.condition);
+                return hourLabelText != null && (hourLabelText.equals("Snow") || hourLabelText.equals("Sleet"));
+            }
+        }
+        var days = dailyForecast();
+        if (days != null) {
+            for (var d = 0; d < days.size(); d += 1) {
+                if (days[d] == null) { continue; }
+                if (days[d].condition == null && days[d].precipitationChance == null) { continue; }
+                var dayLabelText = precipConditionLabel(days[d].condition);
+                return dayLabelText != null && (dayLabelText.equals("Snow") || dayLabelText.equals("Sleet"));
+            }
+        }
+        return false;
     }
 
     function precipForecastInfo() {
-        // 1) What is happening right now, 2) hourly forecast for the next 48h,
-        // 3) daily forecast up to 14 days ahead (e.g. "Snow in 8z").
-        var current = getWeatherSnapshot();
-        // Nothing is coming: show what the sky is doing right now (Clear, Cloudy, Fog, ...)
-        // instead of a bare "None", so every condition the watch reports is visible.
-        var currentLabel = current == null ? null : weatherConditionLabel(current.condition);
-        var none = {:label => currentLabel == null ? "--" : currentLabel, :when => null};
-        if (current != null && current.condition != null) {
-            var label = precipConditionLabel(current.condition);
-            if (label != null) { return {:label => label, :when => "now"}; }
-        }
-        var now = Time.now();
-        var hourly = hourlyForecast();
-        if (hourly != null) {
-            var horizon = now.add(new Time.Duration(2 * Gregorian.SECONDS_PER_DAY));
-            for (var i = 0; i < hourly.size(); i += 1) {
-                var hour = hourly[i];
-                if (hour == null || hour.condition == null) { continue; }
-                if (hour.forecastTime != null && !hour.forecastTime.greaterThan(now)) { continue; }
-                if (hour.forecastTime != null && hour.forecastTime.greaterThan(horizon)) { break; }
-                var lbl = precipConditionLabel(hour.condition);
-                // Hourly entries without a condition still count when chance >= 50%.
-                if (lbl == null && hour.precipitationChance != null && hour.precipitationChance >= 50) { lbl = "Rain"; }
-                if (lbl != null) {
-                    var when = "now";
-                    if (hour.forecastTime != null) {
-                        var hours = Math.floor((hour.forecastTime.value() - now.value()) / 3600);
-                        if (hours <= 0) { when = "now"; }
-                        else if (hours < 24) { when = "in " + hours.format("%d") + "h"; }
-                        else { when = "in " + Math.round(hours / 24.0).format("%d") + "d"; }
-                    }
-                    return {:label => lbl, :when => when};
-                }
-            }
-        }
-        var daily = dailyForecast();
-        if (daily != null) {
-            var dayHorizon = now.add(new Time.Duration(14 * Gregorian.SECONDS_PER_DAY));
-            for (var d = 0; d < daily.size(); d += 1) {
-                var day = daily[d];
-                if (day == null) { continue; }
-                var ft = day.forecastTime;
-                if (ft == null || !ft.greaterThan(now)) { continue; }
-                if (ft.greaterThan(dayHorizon)) { break; }
-                var dlbl = day.condition == null ? null : precipConditionLabel(day.condition);
-                var chance = day.precipitationChance;
-                if (dlbl == null && (chance == null || chance < 50)) { continue; }
-                if (dlbl == null) { dlbl = "Rain"; }
-                var days = Math.round((ft.value() - now.value()) / 86400.0);
-                if (days < 1) { days = 1; }
-                return {:label => dlbl, :when => "in " + days.format("%d") + "d"};
-            }
-        }
-        return none;
+        var decision = mWeatherDecision == null ? weatherDecision() : mWeatherDecision;
+        var whenLabel = decision[:whenLabel];
+        return {:label => whenLabel == null ? "--" : whenLabel, :when => decision[:when]};
     }
 
-
-    // Next rain hour for the rain-chance field; hidden when there is none.
     function rainAtLabel() {
         if (mRainAt == null || mRainAt.equals("--:--")) { return null; }
         return mRainAt;
     }
 
     function precipIconKind(label) {
-        // Monkey C == is a reference compare on strings; use .equals().
-        if (label == null) { return -1; }
-        if (label.equals("Rain")) { return 8; }
-        if (label.equals("Drizzle")) { return 62; }
-        if (label.equals("Storm")) { return 56; }
-        if (label.equals("Severe")) { return 57; }
-        if (label.equals("Snow")) { return 9; }
-        if (label.equals("Sleet")) { return 10; }
-        if (label.equals("Hail")) { return 11; }
-        if (label.equals("FrzRain")) { return 12; }
-        if (label.equals("Ice")) { return 58; }
-        if (label.equals("Fog")) { return 59; }
-        if (label.equals("Haze")) { return 60; }
-        if (label.equals("Smoke")) { return 60; }
-        if (label.equals("Dust")) { return 60; }
-        if (label.equals("Ash")) { return 60; }
-        if (label.equals("Windy")) { return 19; }
-        if (label.equals("Cloudy")) { return 50; }
-        if (label.equals("Clear")) { return 51; }
-        if (label.equals("Unknown")) { return 61; }
-        return -1;
+        return WeatherClass.iconFor(label);
     }
 
     function complicationIcon(metricIndex, icon) {
         if (metricIndex == 32) { return -1; } // VO2max: value + small label, no icon
-        if (metricIndex == 8 && mPrecipChanceSnow) { return 56; } // snow chance: snowflake, not umbrella
+        if (metricIndex == 8) {
+            // The chance icon follows the kind of precipitation being announced, so a snow
+            // or ice chance never sits behind an umbrella.
+            if (mRainLabel != null) {
+                var rainKind = precipIconKind(mRainLabel);
+                if (rainKind >= 0) { return rainKind; }
+            }
+            if (mPrecipChanceSnow) { return 56; }
+        }
         if (metricIndex == 33 && mPrecipLabel != null) {
             var k = precipIconKind(mPrecipLabel);
             if (k >= 0) { return k; }
@@ -623,10 +490,12 @@ class MultiDataView extends WatchUi.WatchFace {
     }
 
     function buildMetricValues() {
+        mWeatherDecision = weatherDecision();
         var precipInfo = precipForecastInfo();
         mPrecipWhen = precipInfo[:when];
         mPrecipLabel = precipInfo[:label];
-        mRainAt = nextRainTime(getWeatherSnapshot());
+        mRainAt = mWeatherDecision[:hour] == null ? "--:--" : mWeatherDecision[:hour];
+        mRainLabel = mWeatherDecision[:kind];
         mPrecipChanceSnow = precipChanceIsSnow(getWeatherSnapshot());
         var monitor = ActivityMonitor.getInfo();
         var heartRate = latestHeartRate();
@@ -1292,7 +1161,7 @@ class MultiDataView extends WatchUi.WatchFace {
         // A watch face only redraws about once a minute, so scanning one chunk per
         // redraw took tens of minutes to resolve. Scan as many chunks as fit in a
         // small time budget instead; the rest continues on the next redraw.
-        var deadline = System.getTimer() + 40;
+        var deadline = System.getTimer() + 150;
         while (mLocChunk < ids.size() && System.getTimer() < deadline) {
             var chunk = WatchUi.loadResource(Rez.Strings[ids[mLocChunk]]);
             mLocChunk += 1;
@@ -1385,8 +1254,10 @@ class MultiDataView extends WatchUi.WatchFace {
         drawWindIcon(dc, 277, 143, windColor);
         drawText(dc, 332, 143, windText + "km/h", mSmallFont, detailColor);
 
-        var rain = weather == null ? null : weather.precipitationChance;
-        var rainAt = nextRainTime(weather);
+        var decision = weatherDecision();
+        var rain = decision[:chance];
+        if (rain == null && weather != null) { rain = weather.precipitationChance; }
+        var rainAt = decision[:hour] == null ? "--:--" : decision[:hour];
         drawDropIcon(dc, 177, 162, windColor);
         drawText(dc, 226, 162, value(rain, "--") + "%", mSmallFont, detailColor);
         drawDropIcon(dc, 277, 162, windColor);
@@ -1485,6 +1356,7 @@ class MultiDataView extends WatchUi.WatchFace {
         else if (icon == 60) { drawHazeIcon(dc, iconX, iconY, iconColor); }
         else if (icon == 61) { drawUnknownIcon(dc, iconX, iconY, iconColor); }
         else if (icon == 62) { drawDrizzleIcon(dc, iconX, iconY, iconColor); }
+        else if (icon == 63) { drawTomorrowLowIcon(dc, iconX, iconY, iconColor); }
         else if (icon == 56) { drawSnowflakeIcon(dc, iconX, iconY, iconColor); }
     }
 
@@ -1814,6 +1686,19 @@ class MultiDataView extends WatchUi.WatchFace {
         var label = kind == 52 ? "5" : (kind == 53 ? "10" : (kind == 54 ? "21" : "42"));
         dc.drawText(x, y + 1, Graphics.FONT_XTINY, label,
             Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+    }
+
+    // Thermometer with a downward arrow: tomorrow's low, next to today's min/max.
+    function drawTomorrowLowIcon(dc, x, y, color) {
+        dc.setColor(color, Graphics.COLOR_TRANSPARENT);
+        dc.drawRoundedRectangle(x - 9, y - 10, 6, 14, 3);
+        dc.setColor(color, color);
+        dc.fillCircle(x - 6, y + 7, 4.5);
+        dc.fillRectangle(x - 7, y - 5, 2, 10);
+        dc.setColor(color, Graphics.COLOR_TRANSPARENT);
+        dc.drawLine(x + 4, y - 8, x + 4, y + 6);
+        dc.drawLine(x + 4, y + 6, x + 1, y + 3);
+        dc.drawLine(x + 4, y + 6, x + 7, y + 3);
     }
 
     // Lightning bolt: thunderstorms.
@@ -2277,27 +2162,49 @@ class MultiDataView extends WatchUi.WatchFace {
         return missing;
     }
 
-    function nextRainTime(weather) {
+    // Turns Garmin's weather into the plain records WeatherClass.decide works on, so the
+    // Percentage and hour of the rain-chance slot and the precipitation forecast all come
+    // from one decision.
+    function weatherDecision() {
+        var weather = getWeatherSnapshot();
         var location = weather == null ? null : weather.observationLocationPosition;
-        if (location == null) { return "--:--"; }
-        var hours = hourlyForecast();
-        if (hours == null) { return "--:--"; }
+        var current = null;
+        if (weather != null) {
+            current = {:c => weather.condition, :p => weather.precipitationChance};
+        }
         var now = Time.now();
-        for (var i = 0; i < hours.size(); i += 1) {
-            var hour = hours[i];
-            if (hour == null || hour.forecastTime == null || !hour.forecastTime.greaterThan(now)) { continue; }
-            // Any precipitation counts, snow included: the value next to this subtitle is the
-            // chance of precipitation, not of rain.
-            var wetCondition = hour.condition != null && precipConditionLabel(hour.condition) != null;
-            var likelyRain = hour.precipitationChance != null && hour.precipitationChance >= 50;
-            if (wetCondition || likelyRain) {
-                var local = Gregorian.localMoment(location, hour.forecastTime);
-                if (local == null) { return "--:--"; }
-                var info = Gregorian.info(local, Time.FORMAT_SHORT);
-                return info.hour.format("%02d") + ":" + info.min.format("%02d");
+        var hours = [];
+        var list = hourlyForecast();
+        if (list != null) {
+            for (var i = 0; i < list.size(); i += 1) {
+                var hour = list[i];
+                if (hour == null) { continue; }
+                var t = hour.forecastTime == null ? null : hour.forecastTime.value() - now.value();
+                hours.add({:t => t, :c => hour.condition, :p => hour.precipitationChance,
+                    :h => hourLabel(location, hour.forecastTime)});
             }
         }
-        return "--:--";
+        var days = [];
+        var dayList = dailyForecast();
+        if (dayList != null) {
+            for (var d = 0; d < dayList.size(); d += 1) {
+                var day = dayList[d];
+                if (day == null) { continue; }
+                var dt = day.forecastTime == null ? null : day.forecastTime.value() - now.value();
+                days.add({:t => dt, :c => day.condition, :p => day.precipitationChance});
+            }
+        }
+        return WeatherClass.decide(current, hours, days, PRECIP_WINDOW_HOURS);
+    }
+
+    function hourLabel(location, moment) {
+        if (moment == null) { return null; }
+        // OWM and the simulator hand over forecasts without an observation position; the
+        // forecast moment is already in the wearer's local time, so it can be printed as is.
+        var local = location == null ? moment : Gregorian.localMoment(location, moment);
+        if (local == null) { local = moment; }
+        var info = Gregorian.info(local, Time.FORMAT_SHORT);
+        return info.hour.format("%02d") + ":" + info.min.format("%02d");
     }
 
     function formatSunTime(location, moment) {
@@ -2559,7 +2466,8 @@ class MultiDataView extends WatchUi.WatchFace {
                      17, 18, 29, 30, 41, 14, 19, 32, 16, 31, 50, 51, 2,
                      13, 37, 46, 38, 42, 24, -2,
                      52, 53, 54, 55, 49, 47, 48,
-                     39, 40, 6];
+                     39, 40, 6,
+                     63];
         if (idx < 0 || idx >= icons.size()) { return -1; }
         return icons[idx];
     }
@@ -2579,6 +2487,7 @@ class MultiDataView extends WatchUi.WatchFace {
         if (icon == 60) { return 0xC8B48A; }              // haze/smoke/dust/ash
         if (icon == 61) { return 0x8A9099; }              // unknown
         if (icon == 62) { return 0x6FB7E8; }              // drizzle
+        if (icon == 63) { return 0x74C4F0; }              // tomorrow's low
         if (icon == 42) { return 0x8FB8FF; }              // UTC globe
         if (icon == 43 || icon == 44) { return 0xF0C45A; } // stopwatch, hourglass
         if (icon == 45) { return 0xA9A6FF; }              // sleep moon + star
@@ -2636,6 +2545,25 @@ class MultiDataView extends WatchUi.WatchFace {
     function sunEventText() {
         try {
             var now = Time.now();
+            // Garmin's sunrise/sunset is always available, so resolve it first: with OWM
+            // selected the synced times can be missing and the slot used to go blank.
+            var weather = getWeatherSnapshot();
+            var location = mPositionCache != null ? mPositionCache :
+                           (weather == null ? null : weather.observationLocationPosition);
+            var fallback = "--:--";
+            if (location != null) {
+                var sunrise = Weather.getSunrise(location, now);
+                var sunset = Weather.getSunset(location, now);
+                if (sunrise != null && sunrise.greaterThan(now)) {
+                    fallback = formatSunTime(location, sunrise);
+                } else if (sunset != null && sunset.greaterThan(now)) {
+                    fallback = formatSunTime(location, sunset);
+                } else {
+                    var tomorrow = now.add(new Time.Duration(Gregorian.SECONDS_PER_DAY));
+                    var sunriseTomorrow = Weather.getSunrise(location, tomorrow);
+                    if (sunriseTomorrow != null) { fallback = formatSunTime(location, sunriseTomorrow); }
+                }
+            }
             if (useOwm()) {
                 var sr = owmProp("owmSunrise");
                 var ss = owmProp("owmSunset");
@@ -2643,25 +2571,13 @@ class MultiDataView extends WatchUi.WatchFace {
                 var ssM = ss != null && ss.length() > 0 ? new Time.Moment(ss.toNumber()) : null;
                 if (srM != null && srM.greaterThan(now)) { return formatEpochTime(sr); }
                 if (ssM != null && ssM.greaterThan(now)) { return formatEpochTime(ss); }
-                if (srM != null) { return formatEpochTime(sr); }
-                return "--:--";
             }
-            var weather = getWeatherSnapshot();
-            var location = mPositionCache != null ? mPositionCache :
-                           (weather == null ? null : weather.observationLocationPosition);
-            if (location == null) { return "--:--"; }
-            var sunrise = Weather.getSunrise(location, now);
-            var sunset = Weather.getSunset(location, now);
-            if (sunrise != null && sunrise.greaterThan(now)) { return formatSunTime(location, sunrise); }
-            if (sunset != null && sunset.greaterThan(now)) { return formatSunTime(location, sunset); }
-            var tomorrow = now.add(new Time.Duration(Gregorian.SECONDS_PER_DAY));
-            sunrise = Weather.getSunrise(location, tomorrow);
-            if (sunrise != null) { return formatSunTime(location, sunrise); }
+            return fallback;
         } catch (e) {
             return "--:--";
         }
-        return "--:--";
     }
+
 
     // The complication-type constants are evaluated inside the try block: on
     // devices with an older CIQ version the symbol does not exist and referencing
@@ -2734,13 +2650,24 @@ class MultiDataView extends WatchUi.WatchFace {
     }
 
 
-    // All 52 selectable values, in the same order as MultiDataSettingsData.
+    // Min/max forecast for tomorrow (second daily entry, today's is the first).
+    function tomorrowLowHighText() {
+        var days = dailyForecast();
+        if (days == null || days.size() < 2 || days[1] == null) { return "--/--°"; }
+        var low = days[1].lowTemperature;
+        var high = days[1].highTemperature;
+        return value(low, "--") + "/" + value(high, "--") + "°";
+    }
+
+    // All 53 selectable values, in the same order as MultiDataSettingsData.
     function buildFieldValues() {
+        mWeatherDecision = weatherDecision();
         var precipInfo = precipForecastInfo();
         var sportTotals = sportDistanceTotals();
         mPrecipWhen = precipInfo[:when];
         mPrecipLabel = precipInfo[:label];
-        mRainAt = nextRainTime(getWeatherSnapshot());
+        mRainAt = mWeatherDecision[:hour] == null ? "--:--" : mWeatherDecision[:hour];
+        mRainLabel = mWeatherDecision[:kind];
         mPrecipChanceSnow = precipChanceIsSnow(getWeatherSnapshot());
         var monitor = ActivityMonitor.getInfo();
         var heartRate = latestHeartRate();
@@ -2849,6 +2776,8 @@ class MultiDataView extends WatchUi.WatchFace {
             weeklyBikeText(),
             sportDistanceText(sportTotals[:ski]),
             sportDistanceText(sportTotals[:swim]),
+            // Tomorrow's low comes from the second daily entry.
+            tomorrowLowHighText(),
             // Device
             (stats.battery == null ? "--" : stats.battery.format("%d")) + "%"
         ];

@@ -71,6 +71,7 @@
     <string id="TrainingStatus">Training status</string>
     <string id="WeeklyRun">Weekly run</string>
     <string id="WeeklyBike">Weekly bike</string>
+    <string id="LowTomorrow">Low/High tomorrow</string>
     <string id="SkiDistance">Ski distance</string>
     <string id="SwimDistance">Swim distance</string>
     <string id="Location">Location</string>

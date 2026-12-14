@@ -162,7 +162,7 @@ class MultiDataSettingsData {
             "Race 5K", "Race 10K", "Race half marathon", "Race marathon",
             "Training status", "Weekly run", "Weekly bike",
             "Ski distance", "Swim distance",
-            "Battery"
+            "Battery", "Low/High tomorrow"
         ];
     }
 
@@ -175,7 +175,7 @@ class MultiDataSettingsData {
                 :option30, :option31, :option32, :option33, :option34, :option35,
                 :option36, :option37, :option38, :option39, :option40, :option41,
                 :option42, :option43, :option44, :option45, :option46, :option47,
-                :option48, :option49, :option50, :option51];
+                :option48, :option49, :option50, :option51, :option52];
     }
 
     static function optionIdentifier(index) { return optionIdentifiers()[index]; }
