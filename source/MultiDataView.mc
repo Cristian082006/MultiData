@@ -15,7 +15,7 @@ using Toybox.WatchUi;
 using Toybox.Weather;
 
 class MultiDataView extends WatchUi.WatchFace {
-    const APP_VERSION = "v1.21";
+    const APP_VERSION = "v1.22";
 
     // How far ahead the watch looks for the next precipitation; the likelihood thresholds
     // themselves live in WeatherClass, next to the classification they belong to.
@@ -2671,12 +2671,75 @@ class MultiDataView extends WatchUi.WatchFace {
 
 
     // Min/max forecast for tomorrow (second daily entry, today's is the first).
-    function tomorrowLowHighText() {
+    // A pair of temperatures as one string. Two equal numbers are impossible for a real day,
+    // so they would read as broken data: a single temperature says the same thing without
+    // looking like a bug.
+    function lowHighText(low, high) {
+        if (low == null && high == null) { return "--°"; }
+        if (low == null) { return value(high, "--") + "°"; }
+        if (high == null) { return value(low, "--") + "°"; }
+        var lowText = value(low, "--");
+        if (lowText.equals(value(high, "--"))) { return lowText + "°"; }
+        return lowText + "/" + value(high, "--") + "°";
+    }
+
+    // Tomorrow's low and high as [low, high]. The daily entry is matched by the calendar day
+    // it covers, not by its place in the list, and when it carries no usable pair the hourly
+    // forecast of that same day answers instead.
+    function tomorrowLowHigh() {
+        var tomorrow = Time.now().add(new Time.Duration(Gregorian.SECONDS_PER_DAY));
+        var wanted = Gregorian.info(tomorrow, Time.FORMAT_MEDIUM);
+        var low = null;
+        var high = null;
+        var found = false;
         var days = dailyForecast();
-        if (days == null || days.size() < 2 || days[1] == null) { return "--/--°"; }
-        var low = days[1].lowTemperature;
-        var high = days[1].highTemperature;
-        return value(low, "--") + "/" + value(high, "--") + "°";
+        if (days != null) {
+            for (var i = 0; i < days.size(); i += 1) {
+                var day = days[i];
+                if (day == null || day.forecastTime == null) { continue; }
+                var when = Gregorian.info(day.forecastTime, Time.FORMAT_MEDIUM);
+                if (when.day != wanted.day || when.month != wanted.month) { continue; }
+                low = day.lowTemperature;
+                high = day.highTemperature;
+                found = true;
+                break;
+            }
+            if (!found && days.size() > 1 && days[1] != null) {
+                low = days[1].lowTemperature;
+                high = days[1].highTemperature;
+            }
+        }
+        var usable = low != null && high != null &&
+            !value(low, "--").equals(value(high, "--"));
+        if (!usable) {
+            var hourLow = null;
+            var hourHigh = null;
+            var hours = hourlyForecast();
+            if (hours != null) {
+                for (var h = 0; h < hours.size(); h += 1) {
+                    var hour = hours[h];
+                    if (hour == null || hour.forecastTime == null || hour.temperature == null) { continue; }
+                    var stamp = Gregorian.info(hour.forecastTime, Time.FORMAT_MEDIUM);
+                    if (stamp.day != wanted.day || stamp.month != wanted.month) { continue; }
+                    if (hourLow == null || hour.temperature < hourLow) { hourLow = hour.temperature; }
+                    if (hourHigh == null || hour.temperature > hourHigh) { hourHigh = hour.temperature; }
+                }
+            }
+            if (hourLow != null && hourHigh != null &&
+                !value(hourLow, "--").equals(value(hourHigh, "--"))) {
+                low = hourLow;
+                high = hourHigh;
+            } else if (low == null && high == null) {
+                if (hourLow != null) { low = hourLow; }
+                if (hourHigh != null) { high = hourHigh; }
+            }
+        }
+        return [low, high];
+    }
+
+    function tomorrowLowHighText() {
+        var pair = tomorrowLowHigh();
+        return lowHighText(pair[0], pair[1]);
     }
 
     // All 53 selectable values, in the same order as MultiDataSettingsData.
@@ -2764,7 +2827,7 @@ class MultiDataView extends WatchUi.WatchFace {
             sleepScoreText(),
             // Weather
             value(owmTemp != null ? owmTemp.toNumber() : (current == null ? null : current.temperature), "--") + "°",
-            value(low, "--") + "/" + value(high, "--") + "°",
+            lowHighText(low, high),
             value(feels, "--") + "°",
             value(current == null ? null : current.dewPoint, "--") + "°",
             rainChanceText(current),
