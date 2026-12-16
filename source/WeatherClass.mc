@@ -116,7 +116,12 @@ module WeatherClass {
         // A stale observation can describe a shower that is already over, so neither its
         // condition nor its percentage is allowed to speak about this minute. The forecast
         // entries are the only ones that carry a moment of their own, so they answer instead.
-        var stale = current != null && current[:stale] == true;
+        // The same goes for an observation that contradicts itself: a condition announcing
+        // precipitation together with a percentage of zero. One of the two is wrong, and a
+        // slot cannot print "Rain now" next to "0 %" and stay believable.
+        var contradicts = (falling(conditionNow) || chanceOnly(conditionNow)) &&
+                          chanceNow != null && chanceNow <= 0;
+        var stale = (current != null && current[:stale] == true) || contradicts;
         // What the observation may still be called: the sky does not expire the way a shower
         // does, so a stale "Cloudy" stays useful while a stale "Rain" is already history.
         var currentLabel = label(conditionNow);
