@@ -62,7 +62,9 @@ module WeatherClass {
     // announced and it does not get an hour next to it.
     const CHANCE_MIN = 30;
     // A plain percentage needs this much before it is treated as a forecast of precipitation.
-    const RAIN_LIKELY = 50;
+    // Kept equal to CHANCE_MIN: a day the provider calls "cloudy, 33 %" is the same promise as a
+    // "chance of showers" condition, and the wearer expects the rain the forecast app shows.
+    const RAIN_LIKELY = 30;
     // How old the current observation may be before it stops being evidence about this
     // minute. Garmin hands over the last observation its provider stored, so a shower that
     // ended at 11:00 would otherwise keep the rain-chance slot at 100 and the forecast slot
@@ -224,9 +226,10 @@ module WeatherClass {
                 var dkind = entryKind(day[:c], day[:p]);
                 if (dkind == null) { continue; }
                 result[:whenLabel] = dkind;
-                // No percentage came from the hours: the day's own chance is the only number
-                // the slot can show.
-                if (result[:chance] == null && day[:p] != null) { result[:chance] = day[:p]; }
+                // The percentage belongs to the day it announces, the way an hour owns the
+                // figure beside it: the two slots describe one event, so a day that carries a
+                // number replaces whatever the hours left there.
+                if (day[:p] != null) { result[:chance] = day[:p]; }
                 var ddays = dt == null ? 1 : Math.round(dt / 86400.0);
                 if (ddays < 1) { ddays = 1; }
                 result[:when] = "in " + ddays.format("%d") + "d";
