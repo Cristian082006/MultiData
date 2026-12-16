@@ -15,7 +15,7 @@ using Toybox.WatchUi;
 using Toybox.Weather;
 
 class MultiDataView extends WatchUi.WatchFace {
-    const APP_VERSION = "v1.25";
+    const APP_VERSION = "v1.26";
 
     // How far ahead the watch looks for the next precipitation; the likelihood thresholds
     // themselves live in WeatherClass, next to the classification they belong to.
@@ -2254,8 +2254,10 @@ class MultiDataView extends WatchUi.WatchFace {
     }
 
     // ---------------------------------------------------------------------
-    // Data Wall layout: 16 fields in six rows around the time / analog dial.
-    // Row 1 (2), row 2 (3), row 3 (3), center, row 4 (3), row 5 (3), row 6 (2).
+    // Data Wall layout: 16 fields in seven rows around the time / analog dial.
+    // Row 1 (2), row 2 (3), row 3 (3), center, row 4 (3), row 5 (2), row 6 (2),
+    // row 7 (1) — the single field sits centred on the axis, the only shape the
+    // round display still has room for at the very bottom.
     // ---------------------------------------------------------------------
 
     // One geometry for the whole wall: every cell is the same height, and every
@@ -2263,9 +2265,9 @@ class MultiDataView extends WatchUi.WatchFace {
     // dividers and the fields all land on the same grid.
     function wallGridLeft() { return 56; }
     function wallGridRight() { return 398; }
-    function wallCellHeight() { return 44; }
-    function wallRowCenters() { return [44, 88, 132, 312, 356, 400]; }
-    function wallRowFieldCounts() { return [2, 3, 3, 3, 3, 2]; }
+    function wallCellHeight() { return 40; }
+    function wallRowCenters() { return [48, 88, 128, 308, 348, 388, 428]; }
+    function wallRowFieldCounts() { return [2, 3, 3, 3, 2, 2, 1]; }
 
     // Cell centers inside the grid box: 342px / 3 = 114px cells, 342px / 2 = 171px cells.
     function wallColumnCenters(count, row) {
@@ -2273,12 +2275,13 @@ class MultiDataView extends WatchUi.WatchFace {
         // the icons and the value past the edge of the glass, so that row keeps its own,
         // narrower pair of columns near the middle.
         if (row == 0) { return [172, 282]; }
+        if (count == 1) { return [227]; }
         if (count == 3) { return [113, 227, 341]; }
         return [142, 312];
     }
 
     // Text budget per row: it must stay inside its cell.
-    function wallSlotWidths() { return [110, 108, 108, 108, 108, 160]; }
+    function wallSlotWidths() { return [110, 108, 108, 108, 160, 160, 130]; }
 
     // Half-width of the glass still usable at height `y`: the display is round, so a row
     // near the top or the bottom has less room than the rectangular grid box suggests.
@@ -2310,9 +2313,10 @@ class MultiDataView extends WatchUi.WatchFace {
         var positions = slotPositions();
         for (var i = 0; i < positions.size(); i += 1) {
             var p = positions[i];
+            var boxHeight = wallCellHeight();
             var left = p[0] - p[2] / 2;
-            var top = p[1] - 22;
-            if (px >= left && px <= left + p[2] && py >= top && py <= top + 44) {
+            var top = p[1] - boxHeight / 2;
+            if (px >= left && px <= left + p[2] && py >= top && py <= top + boxHeight) {
                 return i + 1;
             }
         }
@@ -2350,9 +2354,9 @@ class MultiDataView extends WatchUi.WatchFace {
         var half = wallCellHeight() / 2;
         var left = wallGridLeft();
         var right = wallGridRight();
-        // A rule closes every cell on its bottom edge, plus one opening the first
-        // lower row under the time / date line.
-        for (var r = 0; r < rows.size(); r += 1) {
+        // A rule closes every cell on its bottom edge — except the last row, whose rule
+        // would fall on the rim — plus one opening the first lower row under the date.
+        for (var r = 0; r < rows.size() - 1; r += 1) {
             dc.drawLine(left, rows[r] + half, right, rows[r] + half);
         }
         dc.drawLine(left, rows[3] - half, right, rows[3] - half);
