@@ -16,9 +16,10 @@
     <string id="Slot10Title">Lower row center</string>
     <string id="Slot11Title">Lower row right</string>
     <string id="Slot12Title">Bottom row left</string>
-    <string id="Slot13Title">Bottom row right</string>
-    <string id="Slot14Title">Last row left</string>
-    <string id="Slot15Title">Last row right</string>
+    <string id="Slot13Title">Bottom row center</string>
+    <string id="Slot14Title">Bottom row right</string>
+    <string id="Slot15Title">Last row left</string>
+    <string id="Slot16Title">Last row right</string>
     <string id="WeatherSourceTitle">Weather source</string>
     <string id="WeatherSourceGarmin">Garmin (built-in)</string>
     <string id="WeatherSourceOWM">OpenWeatherMap</string>
