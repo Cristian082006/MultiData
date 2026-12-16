@@ -169,8 +169,11 @@ module WeatherClass {
                 if (firstHourKnown == null && e[:p] != null) { firstHourKnown = e[:p]; }
                 var kind = entryKind(e[:c], e[:p]);
                 if (kind == null) { continue; }
-                result[:chance] = e[:p] == null ? chanceNow : e[:p];
-                result[:hour] = e[:h];
+                result[:chance] = e[:p] == null ? result[:chance] : e[:p];
+                // The hour belongs to the percentage beside it, so it is only carried when the
+                // entry has a percentage of its own: an hour under a figure that came from
+                // somewhere else would read as that figure's forecast time.
+                result[:hour] = e[:p] == null ? null : e[:h];
                 result[:kind] = kind;
                 result[:whenLabel] = kind;
                 var ahead = t == null ? 0 : Math.floor(t / 3600.0);
