@@ -14,7 +14,7 @@
     <property id="slot12" type="number">28</property>
     <property id="slot13" type="number">29</property>
     <property id="slot14" type="number">41</property>
-    <property id="slot15" type="number">0</property>
+    <property id="slot15" type="number">51</property>
     <property id="weatherSource" type="number">0</property>
     <property id="owmApiKey" type="string"></property>
     <property id="owmCity" type="string"></property>

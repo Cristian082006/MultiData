@@ -15,7 +15,7 @@ using Toybox.WatchUi;
 using Toybox.Weather;
 
 class MultiDataView extends WatchUi.WatchFace {
-    const APP_VERSION = "v1.23";
+    const APP_VERSION = "v1.24";
 
     // How far ahead the watch looks for the next precipitation; the likelihood thresholds
     // themselves live in WeatherClass, next to the classification they belong to.
@@ -2268,14 +2268,27 @@ class MultiDataView extends WatchUi.WatchFace {
     function wallRowFieldCounts() { return [2, 3, 3, 3, 2, 2]; }
 
     // Cell centers inside the grid box: 342px / 3 = 114px cells, 342px / 2 = 171px cells.
-    function wallColumnCenters(count) {
+    function wallColumnCenters(count, row) {
+        // The top row is the closest to the round rim, and the outer columns there push
+        // the icons and the value past the edge of the glass, so that row keeps its own,
+        // narrower pair of columns near the middle.
+        if (row == 0) { return [172, 282]; }
         if (count == 3) { return [113, 227, 341]; }
         return [142, 312];
     }
 
-    // Text budget per row: it must stay inside its cell, and the top row also stays
-    // clear of the round bezel.
+    // Text budget per row: it must stay inside its cell.
     function wallSlotWidths() { return [110, 108, 108, 108, 160, 160]; }
+
+    // Half-width of the glass still usable at height `y`: the display is round, so a row
+    // near the top or the bottom has less room than the rectangular grid box suggests.
+    function wallDiscHalfWidth(y, contentHalfHeight, margin) {
+        var edge = y > 227 ? y - 227 : 227 - y;
+        var dy = edge + contentHalfHeight;
+        var r = 227 - margin;
+        if (dy >= r) { return 0; }
+        return Math.sqrt(r * r - dy * dy);
+    }
 
     function slotPositions() {
         var rows = wallRowCenters();
@@ -2283,7 +2296,7 @@ class MultiDataView extends WatchUi.WatchFace {
         var widths = wallSlotWidths();
         var positions = [];
         for (var r = 0; r < rows.size(); r += 1) {
-            var xs = wallColumnCenters(counts[r]);
+            var xs = wallColumnCenters(counts[r], r);
             for (var c = 0; c < xs.size(); c += 1) {
                 positions.add([xs[c], rows[r], widths[r]]);
             }
@@ -2346,7 +2359,7 @@ class MultiDataView extends WatchUi.WatchFace {
         // Vertical rules sit midway between the field centers of the row, and span
         // exactly the cell height, so they never bleed into the neighbouring rows.
         for (var r = 0; r < rows.size(); r += 1) {
-            var xs = wallColumnCenters(counts[r]);
+            var xs = wallColumnCenters(counts[r], r);
             for (var c = 1; c < xs.size(); c += 1) {
                 var x = (xs[c - 1] + xs[c]) / 2;
                 dc.drawLine(x, rows[r] - half, x, rows[r] + half);
@@ -2467,6 +2480,14 @@ class MultiDataView extends WatchUi.WatchFace {
             else if (subWidth > textWidth) { totalWidth = iconWidth + gap + subWidth; }
         }
         var left = x - totalWidth / 2;
+        // The display is round: a group that would run past the rim is moved back
+        // inside, so its value is never clipped by the edge of the glass.
+        var halfGlass = wallDiscHalfWidth(y, 12, 2);
+        var minLeft = 227 - halfGlass;
+        var maxLeft = 227 + halfGlass - totalWidth;
+        if (maxLeft < minLeft) { left = minLeft; }
+        else if (left < minLeft) { left = minLeft; }
+        else if (left > maxLeft) { left = maxLeft; }
         if (icon == -2) {
             drawLocationIcon(dc, left + iconWidth / 2, y, lowPower ? C_DIM_ICON : C_ICON);
         } else if (icon >= 0) {
