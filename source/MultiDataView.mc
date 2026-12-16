@@ -15,7 +15,7 @@ using Toybox.WatchUi;
 using Toybox.Weather;
 
 class MultiDataView extends WatchUi.WatchFace {
-    const APP_VERSION = "v1.22";
+    const APP_VERSION = "v1.23";
 
     // How far ahead the watch looks for the next precipitation; the likelihood thresholds
     // themselves live in WeatherClass, next to the classification they belong to.
@@ -2258,15 +2258,37 @@ class MultiDataView extends WatchUi.WatchFace {
     // Row 1 (2), row 2 (3), row 3 (3), center, row 4 (3), row 5 (2), row 6 (2).
     // ---------------------------------------------------------------------
 
+    // One geometry for the whole wall: every cell is the same height, and every
+    // row with the same field count uses the same columns, so the rules, the
+    // dividers and the fields all land on the same grid.
+    function wallGridLeft() { return 56; }
+    function wallGridRight() { return 398; }
+    function wallCellHeight() { return 44; }
+    function wallRowCenters() { return [44, 88, 132, 312, 356, 400]; }
+    function wallRowFieldCounts() { return [2, 3, 3, 3, 2, 2]; }
+
+    // Cell centers inside the grid box: 342px / 3 = 114px cells, 342px / 2 = 171px cells.
+    function wallColumnCenters(count) {
+        if (count == 3) { return [113, 227, 341]; }
+        return [142, 312];
+    }
+
+    // Text budget per row: it must stay inside its cell, and the top row also stays
+    // clear of the round bezel.
+    function wallSlotWidths() { return [110, 108, 108, 108, 160, 160]; }
+
     function slotPositions() {
-        return [
-            [172, 54, 110], [282, 54, 110],
-            [110, 94, 110], [227, 94, 110], [344, 94, 110],
-            [90, 132, 126], [227, 132, 126], [364, 132, 126],
-            [90, 312, 126], [227, 312, 126], [364, 312, 126],
-            [140, 358, 160], [314, 358, 160],
-            [140, 404, 160], [314, 404, 160]
-        ];
+        var rows = wallRowCenters();
+        var counts = wallRowFieldCounts();
+        var widths = wallSlotWidths();
+        var positions = [];
+        for (var r = 0; r < rows.size(); r += 1) {
+            var xs = wallColumnCenters(counts[r]);
+            for (var c = 0; c < xs.size(); c += 1) {
+                positions.add([xs[c], rows[r], widths[r]]);
+            }
+        }
+        return positions;
     }
 
     function getTappedSlot(x, y) {
@@ -2306,26 +2328,28 @@ class MultiDataView extends WatchUi.WatchFace {
     }
 
     // Hairline grid of the Data Wall layout: one horizontal rule per row
-    // boundary and vertical rules between the fields of each row.
+    // boundary and vertical rules between the fields of each row, all derived
+    // from the same cell geometry the fields are placed with.
     function drawGridLines(dc, lowPower) {
         dc.setColor(lowPower ? C_LINE_DIM : C_LINE, Graphics.COLOR_TRANSPARENT);
-        var rowCenters = [54, 94, 132, 312, 358, 404];
-        var band = 22;
-        // Horizontal rules below every row, plus one closing the center gap
-        // above the first lower row (y = 290).
-        var rules = [76, 116, 154, 290, 334, 380, 426];
-        for (var r = 0; r < rules.size(); r += 1) {
-            dc.drawLine(56, rules[r], 398, rules[r]);
+        var rows = wallRowCenters();
+        var counts = wallRowFieldCounts();
+        var half = wallCellHeight() / 2;
+        var left = wallGridLeft();
+        var right = wallGridRight();
+        // A rule closes every cell on its bottom edge, plus one opening the first
+        // lower row under the time / date line.
+        for (var r = 0; r < rows.size(); r += 1) {
+            dc.drawLine(left, rows[r] + half, right, rows[r] + half);
         }
-        for (var r = 0; r < rowCenters.size(); r += 1) {
-            var y = rowCenters[r];
-            if (r == 0 || r >= 4) {
-                // Two-field rows: single center divider.
-                dc.drawLine(227, y - band, 227, y + band);
-            } else {
-                // Three-field rows: dividers midway between field centers.
-                dc.drawLine(158, y - band, 158, y + band);
-                dc.drawLine(296, y - band, 296, y + band);
+        dc.drawLine(left, rows[3] - half, right, rows[3] - half);
+        // Vertical rules sit midway between the field centers of the row, and span
+        // exactly the cell height, so they never bleed into the neighbouring rows.
+        for (var r = 0; r < rows.size(); r += 1) {
+            var xs = wallColumnCenters(counts[r]);
+            for (var c = 1; c < xs.size(); c += 1) {
+                var x = (xs[c - 1] + xs[c]) / 2;
+                dc.drawLine(x, rows[r] - half, x, rows[r] + half);
             }
         }
     }
