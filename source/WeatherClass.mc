@@ -63,6 +63,11 @@ module WeatherClass {
     const CHANCE_MIN = 30;
     // A plain percentage needs this much before it is treated as a forecast of precipitation.
     const RAIN_LIKELY = 50;
+    // How old the current observation may be before it stops being evidence about this
+    // minute. Garmin hands over the last observation its provider stored, so a shower that
+    // ended at 11:00 would otherwise keep the rain-chance slot at 100 and the forecast slot
+    // announcing "now" for the rest of the afternoon. Tune the 90 here.
+    const STALE_SECONDS = 90 * 60;
 
     // What this entry announces, or null when it announces nothing: the label of the kind
     // that is falling or expected. This is the one decision both the rain-chance slot and
@@ -95,7 +100,7 @@ module WeatherClass {
 
     // One decision for both weather slots, from plain records so it can be exercised
     // without a device:
-    //   current = {:c => condition, :p => chance}
+    //   current = {:c => condition, :p => chance, :stale => true when the observation is old}
     //   hours   = [{:t => seconds from now, :c => condition, :p => chance, :h => "HH:MM"}, ...]
     //   days    = [{:t => seconds from now, :c => condition, :p => chance}, ...]
     // Returns
@@ -104,25 +109,34 @@ module WeatherClass {
     //   :kind      precipitation label that percentage is about, so the icon can follow it
     //   :whenLabel label for the precipitation forecast slot
     //   :when      "now", "soon", "in 3h", "in 2d" or null
+    //   :currentLabel what the observation itself may be called, or null when it may not speak
     function decide(current, hours, days, windowHours) {
         var conditionNow = current == null ? null : current[:c];
         var chanceNow = current == null ? null : current[:p];
-        var result = {:chance => chanceNow, :hour => null, :kind => null, :whenLabel => null, :when => null};
+        // A stale observation can describe a shower that is already over, so neither its
+        // condition nor its percentage is allowed to speak about this minute. The forecast
+        // entries are the only ones that carry a moment of their own, so they answer instead.
+        var stale = current != null && current[:stale] == true;
+        // What the observation may still be called: the sky does not expire the way a shower
+        // does, so a stale "Cloudy" stays useful while a stale "Rain" is already history.
+        var currentLabel = label(conditionNow);
+        if (stale && isPrecipLabel(currentLabel)) { currentLabel = null; }
+        var result = {:chance => stale ? null : chanceNow, :hour => null, :kind => null,
+            :whenLabel => null, :when => null, :currentLabel => currentLabel};
 
         // 1) What is falling right now. Nothing to count down to.
-        var fallingNow = falling(conditionNow) ? label(conditionNow) : null;
+        var fallingNow = (!stale && falling(conditionNow)) ? label(conditionNow) : null;
         if (fallingNow != null) {
             result[:kind] = fallingNow;
             result[:whenLabel] = fallingNow;
             result[:when] = "now";
-            // Garmin leaves the current percentage empty exactly while it is falling. Something
-            // is on the ground, so the chance of precipitation is a certainty; a reading of
-            // zero would be a contradiction and is treated the same way.
-            if (result[:chance] == null || result[:chance] <= 0) { result[:chance] = 100; }
+            // The percentage stays as Garmin sent it. A fresh observation says it is raining,
+            // but not with what probability: 100 would be a number the watch invented and
+            // cannot back up, and the slot prints the condition instead when it has no figure.
             return result;
         }
         // 2) A condition that only announces a probability: about now, but not falling yet.
-        var soonNow = chanceOnly(conditionNow) ? label(conditionNow) : null;
+        var soonNow = (!stale && chanceOnly(conditionNow)) ? label(conditionNow) : null;
         if (soonNow != null) {
             result[:kind] = soonNow;
             result[:whenLabel] = soonNow;
@@ -135,7 +149,7 @@ module WeatherClass {
 
         // 3) The first hour inside the window that is worth announcing, and the highest
         // percentage of that same window as the fallback answer.
-        var best = chanceNow;
+        var best = result[:chance];
         var firstHourKnown = null;
         var scanned = false;
         if (hours != null) {
@@ -161,10 +175,11 @@ module WeatherClass {
         }
 
         // 4) Nothing crosses the threshold in the window: the highest chance of the window
-        // answers "do I need the umbrella?", and no hour belongs to it.
+        // answers "do I need the umbrella?", and no hour belongs to it. The sky the
+        // observation describes is the only thing it may still name.
         if (best == null) { best = firstHourKnown; }
         result[:chance] = best;
-        result[:whenLabel] = label(conditionNow);
+        result[:whenLabel] = currentLabel;
 
         // 5) Days can still carry the next precipitation, even when no hour does.
         if (days != null) {
