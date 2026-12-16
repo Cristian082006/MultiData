@@ -73,7 +73,13 @@ module WeatherClass {
     // that is falling or expected. This is the one decision both the rain-chance slot and
     // the precipitation forecast use, so the two can never disagree.
     function entryKind(c, chance) {
-        if (falling(c)) { return label(c); }
+        if (falling(c)) {
+            // Precipitation with a chance of zero contradicts itself, exactly like an
+            // observation doing the same: it is not a forecast of anything, and announcing it
+            // would print "Rain in 1h" next to a 0 %.
+            if (chance != null && chance <= 0) { return null; }
+            return label(c);
+        }
         if (chanceOnly(c)) {
             if (chance == null || chance >= CHANCE_MIN) { return label(c); }
             return null;
@@ -183,11 +189,30 @@ module WeatherClass {
         }
 
         // 4) Nothing crosses the threshold in the window: the highest chance of the window
-        // answers "do I need the umbrella?", and no hour belongs to it. The sky the
-        // observation describes is the only thing it may still name.
+        // answers "do I need the umbrella?", and no hour belongs to it. The slot still has to
+        // name something: the sky the observation describes, or, when that observation may not
+        // speak (stale, or contradicting itself), the sky of the nearest hour, which is a
+        // forecast with a moment of its own. A precipitating label is never borrowed here: an
+        // hour that announces rain without qualifying for its own reasons would put a kind on
+        // the slot with no moment behind it.
         if (best == null) { best = firstHourKnown; }
         result[:chance] = best;
-        result[:whenLabel] = currentLabel;
+        var skyLabel = currentLabel;
+        if (skyLabel == null && hours != null) {
+            for (var s = 0; s < hours.size(); s += 1) {
+                var near = hours[s];
+                if (near == null) { continue; }
+                var nearT = near[:t];
+                if (nearT != null && nearT <= 0) { continue; }
+                if (nearT != null && nearT > windowHours * 3600) { break; }
+                var nearLabel = label(near[:c]);
+                if (nearLabel != null && !isPrecipLabel(nearLabel)) {
+                    skyLabel = nearLabel;
+                    break;
+                }
+            }
+        }
+        result[:whenLabel] = skyLabel;
 
         // 5) Days can still carry the next precipitation, even when no hour does.
         if (days != null) {
